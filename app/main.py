@@ -147,9 +147,9 @@ def main() -> None:
             howl_max = max(howl_max, howl)
             report_bark_max = max(report_bark_max, bark)
             report_howl_max = max(report_howl_max, howl)
-            report_rms_max = max(report_rms_max, m.rms_evento_dbfs)
 
             m = meter.measure(w, fundo.current())
+            report_rms_max = max(report_rms_max, m.rms_evento_dbfs)
             fundo_db = fundo.current()
             contraste = (m.rms_evento_dbfs - fundo_db) if fundo_db is not None else None
             candidato = decide(
