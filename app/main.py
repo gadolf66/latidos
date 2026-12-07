@@ -1,7 +1,9 @@
 """Inicialização e coordenação do detector.
 
-Etapa 3 — modo de validação: captura por CAPTURE_SECONDS segundos e
-imprime estatísticas (blocos consumidos, descartes, reconexões).
+Etapa 4 — pipeline completo em modo de observação: captura PCM -> janelas
+sobrepostas -> inferência YAMNet. Registra periodicamente o tempo de
+inferência e o atraso de processamento; se o atraso crescer além do
+limite, descarta o acúmulo em vez de deixar a fila inflar.
 """
 from __future__ import annotations
 
@@ -11,8 +13,11 @@ import queue
 import threading
 import time
 
+import numpy as np
+
 from .audio import AudioCapture
 from .config import load
+from .model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
 
 log = logging.getLogger("main")
 
@@ -25,34 +30,91 @@ def main() -> None:
     cfg = load()
     seconds = float(os.environ.get("CAPTURE_SECONDS", "15"))
 
+    model = YamnetModel(cfg.model_path, num_threads=cfg.model_num_threads)
+    hop_samples = int(cfg.hop_seconds * cfg.sample_rate)
+    windowor = StreamWindowor(model.window_samples, hop_samples)
+
     pcm_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=cfg.queue_max_blocks)
     stop = threading.Event()
     capture = AudioCapture(cfg, pcm_queue, stop)
     capture.start()
 
-    log.info("capturando por %.0fs a partir de %s", seconds, cfg.masked_url)
+    log.info("pipeline ativo por %.0fs: janela=%d (%.3fs), hop=%d (%.3fs)",
+             seconds, model.window_samples, model.window_samples / cfg.sample_rate,
+             hop_samples, cfg.hop_seconds)
+
     t0 = time.monotonic()
-    consumed = 0
-    bytes_total = 0
+    windows = 0
+    inf_ms: list[float] = []
+    bark_max = 0.0
+    howl_max = 0.0
+    bark_detections = 0
+    backlog_resets = 0
+    last_report = t0
+    block_bytes_samples = cfg.block_bytes // 2
+
     while time.monotonic() - t0 < seconds:
+        # relatório periódico de saúde do pipeline
+        now = time.monotonic()
+        if now - last_report >= 5.0:
+            backlog_s = pcm_queue.qsize() * block_bytes_samples / cfg.sample_rate
+            avg_ms = (sum(inf_ms) / len(inf_ms)) if inf_ms else 0.0
+            log.info("saúde: janelas=%d inf=%.1fms(méd) backlog=%.1fs "
+                     "descartes_prod=%d reconexões=%d",
+                     windows, avg_ms, backlog_s,
+                     capture.blocks_dropped, capture.reconnects)
+            last_report = now
+
         try:
             block = pcm_queue.get(timeout=1.0)
         except queue.Empty:
             continue
-        consumed += 1
-        bytes_total += len(block)
+
+        # controle de atraso crescente: se o acúmulo passar do limite,
+        # drena a fila em vez de processar áudio cada vez mais velho
+        backlog_s = pcm_queue.qsize() * block_bytes_samples / cfg.sample_rate
+        if backlog_s > cfg.max_backlog_seconds:
+            drained = 0
+            while True:
+                try:
+                    pcm_queue.get_nowait()
+                    drained += 1
+                except queue.Empty:
+                    break
+            backlog_resets += 1
+            log.warning("atraso crescente (%.1fs): %d blocos descartados, "
+                        "recomeçando do áudio mais recente", backlog_s, drained)
+
+        for w in windowor.feed(block):
+            audio = w.astype(np.float32) / 32768.0
+            t_start = time.perf_counter()
+            scores = model.infer(audio)
+            inf_ms.append((time.perf_counter() - t_start) * 1000.0)
+            bark = float(scores[INDEX_BARK])
+            howl = float(scores[INDEX_HOWL])
+            windows += 1
+            bark_max = max(bark_max, bark)
+            howl_max = max(howl_max, howl)
+            if bark >= cfg.obs_bark_threshold:
+                bark_detections += 1
+                log.info("observação: bark=%.2f howl=%.2f", bark, howl)
 
     stop.set()
     capture.join(timeout=15)
 
-    expected_bytes = seconds * cfg.sample_rate * 2
-    ratio = bytes_total / expected_bytes if expected_bytes else 0.0
-    log.info("fim: %d blocos consumidos (%d bytes), %.1f%% do áudio esperado",
-             consumed, bytes_total, ratio * 100)
-    log.info("produtor: %d blocos lidos, %d descartados, %d reconexões",
-             capture.blocks_read, capture.blocks_dropped, capture.reconnects)
-    if ratio < 0.9:
-        log.warning("captura abaixo de 90% do esperado — verificar rede/câmera")
+    avg_ms = (sum(inf_ms) / len(inf_ms)) if inf_ms else 0.0
+    p95_ms = float(np.percentile(inf_ms, 95)) if inf_ms else 0.0
+    log.info("fim: %d janelas em %.0fs | inferência média=%.1fms p95=%.1fms",
+             windows, seconds, avg_ms, p95_ms)
+    log.info("scores: bark máx=%.2f (%dx >= %.2f) howl máx=%.2f",
+             bark_max, bark_detections, cfg.obs_bark_threshold, howl_max)
+    log.info("produtor: %d blocos lidos, %d descartados, %d reconexões | "
+             "drenagens de atraso: %d",
+             capture.blocks_read, capture.blocks_dropped, capture.reconnects,
+             backlog_resets)
+    log.info("orçamento por hop: %.0fms | folga: %.1fx",
+             cfg.hop_seconds * 1000,
+             (cfg.hop_seconds * 1000 / avg_ms) if avg_ms else float("inf"))
 
 
 if __name__ == "__main__":

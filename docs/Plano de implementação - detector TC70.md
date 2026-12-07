@@ -189,6 +189,8 @@ Não aplicar `loudnorm`, `dynaudnorm`, ganho automático ou normalização pelo 
 
 ### Etapa 4 — Implementar janelamento e inferência
 
+### Etapa 4 — Implementar janelamento e inferência
+
 - Preservar o PCM original para medições de amplitude.
 - Converter amostras para `float32`, normalmente dividindo os valores `int16` por `32768.0`.
 - Usar janelas compatíveis com o modelo; como ponto de partida, janela de 0,96 segundo e avanço de 0,48 segundo.
@@ -197,6 +199,14 @@ Não aplicar `loudnorm`, `dynaudnorm`, ganho automático ou normalização pelo 
 - Registrar periodicamente tempo de inferência e atraso de processamento.
 
 Se a inferência não acompanhar o áudio, o programa deve sinalizar a condição e evitar atraso crescente.
+
+**Execução — 2026-12-07: concluída**
+
+- `app/model.py`: `YamnetModel` carrega o modelo via `ai_edge_litert` com fallback para `tflite_runtime` (único compatível com o Dell), valida a assinatura (input 1-D float32, 521 saídas), `num_threads` configurável; `StreamWindowor` produz janelas sobrepostas de int16 a partir do fluxo de blocos, preservando o PCM original.
+- Conversão int16 → float32 sempre por `/32768.0`; teste garante que o modelo não normaliza a janela pelo pico (janela silenciosa × amplificada produzem scores distintos).
+- `main.py` integra captura → janelamento → inferência em modo de observação, com relatório de saúde a cada 5 s (tempo de inferência, backlog) e **controle de atraso crescente**: se o backlog ultrapassar `MAX_BACKLOG_SECONDS` (10 s), a fila é drenada e o processamento recomeça do áudio recente.
+- 17 testes passando (alinhamento/sobreposição das janelas com blocos de tamanhos variados, validação de janelas, assinatura do modelo, preservação de entrada e de amplitude).
+- Ao vivo na TC70 (G15, 30 s): 61 janelas (≈62,5 esperadas), inferência 6,7 ms de média (2 threads), backlog zero, sem descartes/reconexões, folga de 71,7× sobre o orçamento de 480 ms. **No Dell, a margem será da ordem de 2–3× — monitorar.**
 
 ### Etapa 5 — Medir intensidade e ruído de fundo
 

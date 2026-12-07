@@ -26,6 +26,11 @@ class Config:
     queue_max_blocks: int = 64
     reconnect_backoff_s: float = 5.0
     read_timeout_s: float = 15.0
+    model_path: str = "models/yamnet.tflite"
+    model_num_threads: int = 2
+    hop_seconds: float = 0.48
+    max_backlog_seconds: float = 10.0
+    obs_bark_threshold: float = 0.5
     log_level: str = "INFO"
 
     @property
@@ -46,5 +51,10 @@ def load(env: dict | None = None) -> Config:
         queue_max_blocks=int(env.get("QUEUE_MAX_BLOCKS", "64")),
         reconnect_backoff_s=float(env.get("RECONNECT_BACKOFF_S", "5")),
         read_timeout_s=float(env.get("READ_TIMEOUT_S", "15")),
+        model_path=env.get("MODEL_PATH", "models/yamnet.tflite"),
+        model_num_threads=int(env.get("MODEL_NUM_THREADS", "2")),
+        hop_seconds=float(env.get("HOP_SECONDS", "0.48")),
+        max_backlog_seconds=float(env.get("MAX_BACKLOG_SECONDS", "10")),
+        obs_bark_threshold=float(env.get("OBS_BARK_THRESHOLD", "0.5")),
         log_level=env.get("LOG_LEVEL", "INFO"),
     )
