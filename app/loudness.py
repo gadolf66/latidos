@@ -108,18 +108,30 @@ class EventMeter:
 
 
 class BackgroundTracker:
-    """Nível de fundo móvel, atualizado apenas em períodos sem evento."""
+    """Nível de fundo móvel, atualizado apenas em períodos sem evento.
 
-    def __init__(self, alpha: float = 0.1):
+    Proteção contra spikes: janelas com RMS muito acima do fundo atual
+    são ignoradas — tipicamente contêm o próprio evento e não devem
+    inflar o fundo (o que destruiria o contraste das janelas seguintes).
+    """
+
+    def __init__(self, alpha: float = 0.1, spike_guard_db: float = 15.0):
         self.alpha = alpha
+        self.spike_guard_db = spike_guard_db
         self._energy: float | None = None
 
-    def update(self, window_rms_dbfs: float) -> None:
+    def update(self, window_rms_dbfs: float) -> bool:
+        """Registra uma janela sem evento; retorna False se foi ignorada."""
+        if self._energy is not None:
+            atual = self.current()
+            if window_rms_dbfs > atual + self.spike_guard_db:
+                return False
         e = 10.0 ** (window_rms_dbfs / 10.0) * FULL_SCALE * FULL_SCALE
         if self._energy is None:
             self._energy = e
         else:
             self._energy = (1 - self.alpha) * self._energy + self.alpha * e
+        return True
 
     def current(self) -> float | None:
         if self._energy is None:

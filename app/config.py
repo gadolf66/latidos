@@ -30,10 +30,18 @@ class Config:
     model_num_threads: int = 2
     hop_seconds: float = 0.48
     max_backlog_seconds: float = 10.0
-    obs_bark_threshold: float = 0.5
     frame_ms: int = 30
     active_margin_db: float = 10.0
     background_alpha: float = 0.1
+    background_spike_guard_db: float = 15.0
+    bark_threshold: float = 0.5
+    howl_threshold: float = 0.5
+    loudness_threshold_dbfs: float = -40.0
+    snr_threshold_db: float = 25.0
+    detections_required: int = 2
+    detection_window: int = 3
+    event_end_misses: int = 3
+    alert_cooldown_s: float = 60.0
     log_level: str = "INFO"
 
     @property
@@ -58,9 +66,17 @@ def load(env: dict | None = None) -> Config:
         model_num_threads=int(env.get("MODEL_NUM_THREADS", "2")),
         hop_seconds=float(env.get("HOP_SECONDS", "0.48")),
         max_backlog_seconds=float(env.get("MAX_BACKLOG_SECONDS", "10")),
-        obs_bark_threshold=float(env.get("OBS_BARK_THRESHOLD", "0.5")),
         frame_ms=int(env.get("FRAME_MS", "30")),
         active_margin_db=float(env.get("ACTIVE_MARGIN_DB", "10")),
         background_alpha=float(env.get("BACKGROUND_ALPHA", "0.1")),
+        background_spike_guard_db=float(env.get("BACKGROUND_SPIKE_GUARD_DB", "15")),
+        bark_threshold=float(env.get("BARK_THRESHOLD", "0.5")),
+        howl_threshold=float(env.get("HOWL_THRESHOLD", "0.5")),
+        loudness_threshold_dbfs=float(env.get("LOUDNESS_THRESHOLD_DBFS", "-40")),
+        snr_threshold_db=float(env.get("SNR_THRESHOLD_DB", "25")),
+        detections_required=int(env.get("DETECTIONS_REQUIRED", "2")),
+        detection_window=int(env.get("DETECTION_WINDOW", "3")),
+        event_end_misses=int(env.get("EVENT_END_MISSES", "3")),
+        alert_cooldown_s=float(env.get("ALERT_COOLDOWN_SECONDS", "60")),
         log_level=env.get("LOG_LEVEL", "INFO"),
     )

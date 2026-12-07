@@ -89,16 +89,17 @@ class TestBackgroundTracker(unittest.TestCase):
         # EMA em energia: a média de -60 e -50 dB fica em ~-52,6 dB
         self.assertAlmostEqual(bg.current(), -52.6, delta=0.3)
 
-    def test_suavizacao(self):
-        bg = BackgroundTracker(alpha=0.1)
+    def test_suavizacao_e_spike_guard(self):
+        bg = BackgroundTracker(alpha=0.1, spike_guard_db=15.0)
         for _ in range(50):
             bg.update(-62.0)
         self.assertAlmostEqual(bg.current(), -62.0, delta=0.5)
-        bg.update(-40.0)  # janela rara mais alta contamina o fundo
-        self.assertGreater(bg.current(), -60.0)
-        for _ in range(50):  # recuperação leva dezenas de janelas (~0,48s cada)
-            bg.update(-62.0)
+        # spike (evento isolado) é ignorado — não contamina o fundo
+        self.assertFalse(bg.update(-40.0))
         self.assertAlmostEqual(bg.current(), -62.0, delta=0.5)
+        # variação legítima dentro da margem é absorvida
+        self.assertTrue(bg.update(-55.0))
+        self.assertGreater(bg.current(), -62.0)
 
 
 @unittest.skipUnless(os.path.exists(WAV), "amostras rotuladas não presentes")

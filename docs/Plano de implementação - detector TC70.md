@@ -245,6 +245,14 @@ Configuração inicial de teste:
 
 Esses valores são pontos de partida e devem ser ajustados por calibração.
 
+**Execução — 2026-12-07: concluída** (valores iniciais ajustados com base nos dados reais)
+
+- `app/events.py`: `decide()` implementa exatamente a regra combinada do plano (classe E intensidade E contraste; contraste desconhecido = não candidato); `EventStateMachine` abre evento após N candidatos nas últimas M análises (janela deslizante), encerra após `EVENT_END_MISSES` janelas sem candidato, dispara **um alerta por evento** com cooldown global; eventos suprimidos por cooldown são contabilizados separadamente.
+- Limiares iniciais derivados das medições reais de 2026-12-07: BARK=0,5 (cão 0,67–0,85; demais ≤0,41), HOWL=0,5 (sem dados — calibrar na Etapa 8), LOUDNESS=-40 dBFS (cão -27,5/-12,9; vizinho -45,8), SNR=25 dB (cão 38,6–53,2; vizinho 20,3).
+- **Ajuste em relação ao ponto de partida do plano (3 em 5 → 2 em 3):** a validação ponta a ponta com o WAV rotulado mostrou que um surto isolado de ~1 s gera apenas 2–3 janelas candidatas (janela 0,975 s, hop 0,48 s), e que scores do mesmo latido variam 0,33–0,85 conforme o alinhamento da janela. Documentado como valor inicial; a Etapa 8 reavalia com latidos reais em sequência.
+- **Correção de robustez no fundo móvel** (defeito encontrado na validação E2E): o EMA em energia absorvia o próprio evento (uma janela de latido a ~40 dB acima do fundo inflava o fundo na hora, destruindo o contraste das janelas seguinte do mesmo evento). Soluções: `BackgroundTracker` ignora updates com RMS acima de fundo + 15 dB (spike guard), e o fundo congela durante evento ativo — ambos consistentes com "fundo calculado em períodos sem evento" (plano §5).
+- Testes: 41 passando, incluindo unidade (decisão combinada, janela deslizante, encerramento, cooldown) e **E2E com o WAV rotulado pelo caminho de produção** — o cão do usuário gera exatamente 1 alerta; humano simulando, móveis e vizinhos não geram evento; cooldown contabilizado corretamente.
+
 ### Etapa 7 — Implementar notificações assíncronas
 
 - Separar o notificador do loop de captura.

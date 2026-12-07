@@ -17,6 +17,7 @@ import numpy as np
 
 from .audio import AudioCapture
 from .config import load
+from .events import EventStateMachine, WindowDecision, decide
 from .loudness import BackgroundTracker, EventMeter
 from .model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
 
@@ -36,7 +37,14 @@ def main() -> None:
     windowor = StreamWindowor(model.window_samples, hop_samples)
     meter = EventMeter(frame_samples=int(cfg.sample_rate * cfg.frame_ms / 1000),
                        active_margin_db=cfg.active_margin_db)
-    fundo = BackgroundTracker(alpha=cfg.background_alpha)
+    fundo = BackgroundTracker(alpha=cfg.background_alpha,
+                              spike_guard_db=cfg.background_spike_guard_db)
+    maquina = EventStateMachine(
+        detections_required=cfg.detections_required,
+        detection_window=cfg.detection_window,
+        event_end_misses=cfg.event_end_misses,
+        alert_cooldown_s=cfg.alert_cooldown_s,
+    )
 
     pcm_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=cfg.queue_max_blocks)
     stop = threading.Event()
@@ -101,20 +109,45 @@ def main() -> None:
             howl_max = max(howl_max, howl)
 
             m = meter.measure(w, fundo.current())
-            candidato = bark >= cfg.obs_bark_threshold
+            fundo_db = fundo.current()
+            contraste = (m.rms_evento_dbfs - fundo_db) if fundo_db is not None else None
+            candidato = decide(
+                bark, howl, m.rms_evento_dbfs, contraste,
+                bark_threshold=cfg.bark_threshold,
+                howl_threshold=cfg.howl_threshold,
+                loudness_threshold_dbfs=cfg.loudness_threshold_dbfs,
+                snr_threshold_db=cfg.snr_threshold_db,
+            )
             if candidato:
                 bark_detections += 1
-                contraste = (m.rms_evento_dbfs - fundo.current()
-                             if fundo.current() is not None else float("nan"))
                 log.info(
                     "observação: bark=%.2f howl=%.2f rms_evento=%.1fdBFS "
                     "pico=%.1fdBFS rms_fundo=%.1fdBFS contraste=%.1fdB "
                     "clipped=%d",
                     bark, howl, m.rms_evento_dbfs, m.pico_dbfs,
-                    fundo.current() if fundo.current() is not None else float("nan"),
-                    contraste, m.clipped)
-            else:
+                    fundo_db if fundo_db is not None else float("nan"),
+                    contraste if contraste is not None else float("nan"),
+                    m.clipped)
+            # o fundo congela durante um evento ativo (plano: fundo é
+            # calculado em períodos sem evento)
+            if not maquina.in_event:
                 fundo.update(m.rms_janela_dbfs)
+
+            evento = maquina.update(WindowDecision(
+                candidato=candidato, bark=bark, howl=howl,
+                rms_evento_dbfs=m.rms_evento_dbfs, pico_dbfs=m.pico_dbfs,
+                contraste_db=contraste, clipped=m.clipped))
+            if evento is not None:
+                if evento.alertado:
+                    log.info(
+                        "ALERTA: latido confirmado (bark=%.2f howl=%.2f "
+                        "rms=%.1fdBFS pico=%.1fdBFS contraste=%.1fdB clipped=%d)",
+                        evento.bark_max, evento.howl_max, evento.rms_evento_max_dbfs,
+                        evento.pico_max_dbfs,
+                        evento.contraste_max_db if evento.contraste_max_db is not None else float("nan"),
+                        evento.clipped_total)
+                else:
+                    log.info("evento confirmado, alerta suprimido (cooldown)")
 
     stop.set()
     capture.join(timeout=15)
@@ -123,8 +156,10 @@ def main() -> None:
     p95_ms = float(np.percentile(inf_ms, 95)) if inf_ms else 0.0
     log.info("fim: %d janelas em %.0fs | inferência média=%.1fms p95=%.1fms",
              windows, seconds, avg_ms, p95_ms)
-    log.info("scores: bark máx=%.2f (%dx >= %.2f) howl máx=%.2f",
-             bark_max, bark_detections, cfg.obs_bark_threshold, howl_max)
+    log.info("scores: bark máx=%.2f (%d candidatos) howl máx=%.2f",
+             bark_max, bark_detections, howl_max)
+    log.info("eventos: abertos=%d alertas=%d suprimidos=%d",
+             maquina.events_opened, maquina.alerts, maquina.alerts_suppressed)
     log.info("produtor: %d blocos lidos, %d descartados, %d reconexões | "
              "drenagens de atraso: %d",
              capture.blocks_read, capture.blocks_dropped, capture.reconnects,
