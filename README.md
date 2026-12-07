@@ -48,6 +48,30 @@ com RTSP_USER/RTSP_PASSWORD e acesso à rede da câmera):
 CAPTURE_SECONDS=30 bash tests/rodar_captura_real.sh
 ```
 
+## Trabalhando remotamente (outra máquina, outra rede)
+
+O detector de produção roda no `srv2` (rede local da câmera). Duas opções:
+
+1. **Rodar os testes no próprio srv2 via SSH** — recomendada: nada a
+   instalar, e o srv2 já alcança a câmera:
+
+   ```bash
+   ssh <usuario>@srv2
+   cd <repositorio> && git pull
+   IMAGE=latidos-detector:local bash tests/rodar_testes.sh
+   ```
+
+   (o `IMAGE=` alinha a tag da imagem com a do `docker compose`; os scripts
+   usam `latidos-detector:etapa3` por padrão)
+
+2. **Na máquina remota com VPN** para a rede da câmera — `git clone`,
+   copiar `camera.env` e build local, como na seção acima.
+
+**Sessões simultâneas da câmera:** o serviço de produção já mantém uma
+sessão RTSP; um teste ao vivo abre uma segunda. A TC70 costuma permitir
+2–3 clientes — se um teste falhar na conexão, tente após parar o container
+(`docker compose stop detector`) ou aguarde.
+
 ## Segredos
 
 - `.env` (RTSP_URL, NTFY_TOPIC) e `~/.config/latidos/camera.env` **não são
