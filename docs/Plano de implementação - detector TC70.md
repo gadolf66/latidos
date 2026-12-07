@@ -123,6 +123,15 @@ Os valores de volume e contraste devem ser definidos por calibração, não por 
 
 Critério de saída: captura contínua e inteligível, convertida corretamente para 16 kHz mono.
 
+**Execução — 2026-12-07: concluída** (com ressalvas registradas)
+
+- Câmera confirmada: TP-Link Tapo TC70 em `192.168.1.20`. RTSP só ficou acessível (porta 554) após criar a Conta da Câmera no app Tapo. Credenciais armazenadas fora do repositório em `~/.config/latidos/camera.env`.
+- Ambos os fluxos (`/stream1` HD e `/stream2` SD) possuem áudio: `pcm_alaw` (G.711 A-law), 8 kHz, mono. Limite de qualidade "telefônica" registrado para a calibração.
+- Conversão para 16 kHz mono `s16le` validada com gravações de 60–90 s, sem perda de continuidade.
+- FFmpeg isolado por 10 min: CPU média 0,27% (máx. 0,60%), RAM 52,6 MB estáveis (variação de 48 KB). Sem vazamento.
+- Sessão de calibração inicial (amostras e rótulos em `samples/`): fundo -37 a -61 dBFS de pico; cães vizinhos distantes -31,7 a -39,2; cão do usuário (latindo de cômodo adjacente) 0,0 (com clipping pontual) a -7,0; barulho de móveis -21,1. Janela de separação entre cão do usuário e vizinhos de ~25–30 dB — promissora, mas ainda baseada em poucos eventos; decisão final só na Etapa 8.
+- **Ressalvas adiadas para ajuste fino na calibração (Etapa 8):** clipping em latido forte próximo (sensibilidade do microfone possivelmente alta); verificação de AGC no app Tapo; inteligibilidade subjetiva das amostras.
+
 ### Etapa 2 — Preparar ambiente e validar o modelo
 
 - Instalar Docker e o plugin Compose no Debian 13.
