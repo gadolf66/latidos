@@ -1,15 +1,14 @@
 """Inicialização e coordenação do detector.
 
-Etapa 4 — pipeline completo em modo de observação: captura PCM -> janelas
-sobrepostas -> inferência YAMNet. Registra periodicamente o tempo de
-inferência e o atraso de processamento; se o atraso crescer além do
-limite, descarta o acúmulo em vez de deixar a fila inflar.
+Modo serviço (padrão): roda continuamente até receber SIGTERM/SIGINT.
+Para execuções de validação, CAPTURE_SECONDS > 0 limita a duração.
 """
 from __future__ import annotations
 
 import logging
 import os
 import queue
+import signal
 import threading
 import time
 
@@ -31,7 +30,8 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     cfg = load()
-    seconds = float(os.environ.get("CAPTURE_SECONDS", "15"))
+    seconds = float(os.environ.get("CAPTURE_SECONDS", "0"))  # 0 = contínuo
+    health_path = os.environ.get("HEALTH_FILE", "/tmp/detector.health")
 
     model = YamnetModel(cfg.model_path, num_threads=cfg.model_num_threads)
     hop_samples = int(cfg.hop_seconds * cfg.sample_rate)
@@ -56,11 +56,20 @@ def main() -> None:
 
     pcm_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=cfg.queue_max_blocks)
     stop = threading.Event()
+
+    def _parar(signum, _frame):
+        log.info("sinal %d recebido — encerrando", signum)
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _parar)
+    signal.signal(signal.SIGINT, _parar)
+
     capture = AudioCapture(cfg, pcm_queue, stop)
     capture.start()
 
-    log.info("pipeline ativo por %.0fs: janela=%d (%.3fs), hop=%d (%.3fs)",
-             seconds, model.window_samples, model.window_samples / cfg.sample_rate,
+    log.info("pipeline ativo%s: janela=%d (%.3fs), hop=%d (%.3fs)",
+             f" por {seconds:.0f}s" if seconds else " em modo contínuo",
+             model.window_samples, model.window_samples / cfg.sample_rate,
              hop_samples, cfg.hop_seconds)
 
     t0 = time.monotonic()
@@ -71,9 +80,22 @@ def main() -> None:
     bark_detections = 0
     backlog_resets = 0
     last_report = t0
+    last_health = t0
     block_bytes_samples = cfg.block_bytes // 2
 
-    while time.monotonic() - t0 < seconds:
+    while not stop.is_set():
+        if seconds and time.monotonic() - t0 >= seconds:
+            break
+        # arquivo de saúde para o healthcheck do Docker
+        now0 = time.monotonic()
+        if now0 - last_health >= 15.0:
+            try:
+                with open(health_path, "w") as fh:
+                    fh.write(f"{time.time():.0f} janelas={windows} "
+                             f"reconexoes={capture.reconnects}")
+            except OSError as e:
+                log.warning("não foi possível escrever o health file: %s", e)
+            last_health = now0
         # relatório periódico de saúde do pipeline
         now = time.monotonic()
         if now - last_report >= 5.0:

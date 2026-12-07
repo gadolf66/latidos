@@ -6,6 +6,8 @@ services:
     image: latidos-detector:local
     env_file: .env
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
     volumes:
       - ./models:/app/models:ro
     logging:
@@ -13,5 +15,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    # cpus: "..."  # definir após medição no hardware real
-    # mem_limit: ...  # definir após medição no hardware real
+    # Medido no Pentium E5800: inferência ~268ms/0,48s de hop (~0,6 núcleo),
+    # RSS do pipeline ~60MB. Ajustar após o teste de 72h (plano, Etapa 9).
+    cpus: "1.5"
+    mem_limit: 384m

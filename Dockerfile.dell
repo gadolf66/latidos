@@ -11,4 +11,7 @@ RUN pip install --no-cache-dir -r requirements-dell.txt
 
 COPY app/ ./app/
 
-CMD ["python", "app/main.py"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+  CMD test -n "$(find /tmp -name detector.health -mmin -1 2>/dev/null)" || exit 1
+
+CMD ["python", "-m", "app.main"]
