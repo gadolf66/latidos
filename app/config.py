@@ -31,6 +31,9 @@ class Config:
     hop_seconds: float = 0.48
     max_backlog_seconds: float = 10.0
     obs_bark_threshold: float = 0.5
+    frame_ms: int = 30
+    active_margin_db: float = 10.0
+    background_alpha: float = 0.1
     log_level: str = "INFO"
 
     @property
@@ -56,5 +59,8 @@ def load(env: dict | None = None) -> Config:
         hop_seconds=float(env.get("HOP_SECONDS", "0.48")),
         max_backlog_seconds=float(env.get("MAX_BACKLOG_SECONDS", "10")),
         obs_bark_threshold=float(env.get("OBS_BARK_THRESHOLD", "0.5")),
+        frame_ms=int(env.get("FRAME_MS", "30")),
+        active_margin_db=float(env.get("ACTIVE_MARGIN_DB", "10")),
+        background_alpha=float(env.get("BACKGROUND_ALPHA", "0.1")),
         log_level=env.get("LOG_LEVEL", "INFO"),
     )

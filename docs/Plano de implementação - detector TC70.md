@@ -219,6 +219,13 @@ Evitar que o silêncio de uma janela longa dilua um latido curto. Se necessário
 
 Verificar se a câmera utiliza AGC/controle automático de ganho. Se houver opção, testar com AGC desativado, pois ele pode elevar sons distantes e comprimir a diferença entre latidos próximos e distantes.
 
+**Execução — 2026-12-07: concluída** (exceto verificação de AGC no app Tapo — pendência do usuário, herdada da Etapa 1)
+
+- `app/loudness.py`: RMS/pico em dBFS; `EventMeter` divide a janela em quadros de 30 ms e agrega por **energia média dos quadros ativos** (≥ fundo + 10 dB; sem fundo conhecido, usa percentil 80), com fallback de percentil e contagem de amostras clipadas; `BackgroundTracker` = média móvel exponencial (α=0,1) em domínio de energia, atualizada **somente em janelas sem candidato**.
+- Modo de observação do `main.py` passa a registrar por candidato: bark, howl, rms_evento, pico, rms_fundo, contraste e clipped (formato compatível com o log de calibração previsto na Etapa 8).
+- 27 testes passando, incluindo validação contra os WAVs rotulados da Etapa 1: picos batem (±1,5 dB) e âncoras reais de contraste — cão do usuário 38,6–53,2 dB acima do fundo, vizinhos 16,1–20,3 dB (separação mínima observada ~18 dB; âncoras fixadas com folga).
+- Ao vivo (30 s, ambiente silencioso): pipeline estável, inferência 6,4 ms, backlog zero.
+
 ### Etapa 6 — Implementar confirmação temporal
 
 Classes iniciais:

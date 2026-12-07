@@ -17,6 +17,7 @@ import numpy as np
 
 from .audio import AudioCapture
 from .config import load
+from .loudness import BackgroundTracker, EventMeter
 from .model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
 
 log = logging.getLogger("main")
@@ -33,6 +34,9 @@ def main() -> None:
     model = YamnetModel(cfg.model_path, num_threads=cfg.model_num_threads)
     hop_samples = int(cfg.hop_seconds * cfg.sample_rate)
     windowor = StreamWindowor(model.window_samples, hop_samples)
+    meter = EventMeter(frame_samples=int(cfg.sample_rate * cfg.frame_ms / 1000),
+                       active_margin_db=cfg.active_margin_db)
+    fundo = BackgroundTracker(alpha=cfg.background_alpha)
 
     pcm_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=cfg.queue_max_blocks)
     stop = threading.Event()
@@ -95,9 +99,22 @@ def main() -> None:
             windows += 1
             bark_max = max(bark_max, bark)
             howl_max = max(howl_max, howl)
-            if bark >= cfg.obs_bark_threshold:
+
+            m = meter.measure(w, fundo.current())
+            candidato = bark >= cfg.obs_bark_threshold
+            if candidato:
                 bark_detections += 1
-                log.info("observação: bark=%.2f howl=%.2f", bark, howl)
+                contraste = (m.rms_evento_dbfs - fundo.current()
+                             if fundo.current() is not None else float("nan"))
+                log.info(
+                    "observação: bark=%.2f howl=%.2f rms_evento=%.1fdBFS "
+                    "pico=%.1fdBFS rms_fundo=%.1fdBFS contraste=%.1fdB "
+                    "clipped=%d",
+                    bark, howl, m.rms_evento_dbfs, m.pico_dbfs,
+                    fundo.current() if fundo.current() is not None else float("nan"),
+                    contraste, m.clipped)
+            else:
+                fundo.update(m.rms_janela_dbfs)
 
     stop.set()
     capture.join(timeout=15)
