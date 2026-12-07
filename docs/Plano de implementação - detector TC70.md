@@ -319,6 +319,14 @@ Dividir a recuperação:
 
 Opcionalmente, uma unidade systemd mínima pode garantir que o Docker suba o compose na inicialização do servidor, mas a recuperação do processo fica a cargo da política de restart.
 
+**Execução — 2026-12-07: concluída** (deploy real no srv2/Dell)
+
+- `main.py` em modo serviço: `CAPTURE_SECONDS=0` roda continuamente até SIGTERM/SIGINT (parada graciosa com drenagem do notificador); health file atualizado a cada 15 s (`HEALTH_FILE`, default `/tmp/detector.health`).
+- `Dockerfile.dell` com HEALTHCHECK (freshness do health file, start-period 45 s); compose com `init: true`, `stop_grace_period: 30s`, logging com rotação, sem portas publicadas.
+- Limites iniciais a partir das medições do E5800: `cpus: "1.5"`, `mem_limit: 384m` — **revalidar após o teste de 72 h**.
+- Deploy no srv2: `.env` criado (permissão 600, fora do versionamento) com `NOTIFIER=none` (modo de observação pura para a Etapa 8); `docker compose up -d`; container **healthy** processando a TC70 ao vivo: inferência ~197–280 ms (≈200 ms estável), backlog ≤0,3 s, zero descartes/reconexões, ~125 janelas/57 s (ritmo esperado ~2,1/s). Consumo medido: **CPU ~131% (1,3 dos 2 núcleos), RAM 140,5 MiB**.
+- Unidade `systemd/latidos-compose.service` disponibilizada (opcional; com `restart: unless-stopped` o Docker já recria o container no boot).
+
 ## 7. Configuração prevista
 
 Usar variáveis equivalentes a:
