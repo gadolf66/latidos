@@ -42,6 +42,14 @@ class Config:
     detection_window: int = 3
     event_end_misses: int = 3
     alert_cooldown_s: float = 60.0
+    notifier: str = "none"
+    ntfy_url: str = "https://ntfy.sh"
+    ntfy_topic: str = ""
+    webhook_url: str = ""
+    notify_timeout_s: float = 10.0
+    notify_queue_max: int = 5
+    notify_max_attempts: int = 3
+    notify_backoff_s: float = 5.0
     log_level: str = "INFO"
 
     @property
@@ -78,5 +86,13 @@ def load(env: dict | None = None) -> Config:
         detection_window=int(env.get("DETECTION_WINDOW", "3")),
         event_end_misses=int(env.get("EVENT_END_MISSES", "3")),
         alert_cooldown_s=float(env.get("ALERT_COOLDOWN_SECONDS", "60")),
+        notifier=env.get("NOTIFIER", "none"),
+        ntfy_url=env.get("NTFY_URL", "https://ntfy.sh"),
+        ntfy_topic=env.get("NTFY_TOPIC", ""),
+        webhook_url=env.get("WEBHOOK_URL", ""),
+        notify_timeout_s=float(env.get("NOTIFY_TIMEOUT_S", "10")),
+        notify_queue_max=int(env.get("NOTIFY_QUEUE_MAX", "5")),
+        notify_max_attempts=int(env.get("NOTIFY_MAX_ATTEMPTS", "3")),
+        notify_backoff_s=float(env.get("NOTIFY_BACKOFF_S", "5")),
         log_level=env.get("LOG_LEVEL", "INFO"),
     )

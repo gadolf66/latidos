@@ -264,6 +264,14 @@ Esses valores são pontos de partida e devem ser ajustados por calibração.
 - Enviar inicialmente apenas data, tipo de evento e pontuações/medições necessárias; não enviar áudio por padrão.
 - Para ntfy, utilizar tópico longo e difícil de adivinhar.
 
+**Execução — 2026-12-07: concluída** (teste com serviço externo real pendente de tópico do usuário)
+
+- `app/notifiers.py`: `NotificationService` em thread própria — fila limitada (padrão 5, não-bloqueante para o detector: em saturação descarta a mais antiga), timeout em toda requisição, retry com espera progressiva (base×tentativa, `NOTIFY_MAX_ATTEMPTS=3`) e parada limpa; alertas do mesmo tipo já pendentes são **agrupados** em uma única notificação.
+- Canais: `NtfyNotifier` (POST com Title/Priority; tópico mascarado nos logs) e `WebhookNotifier` (JSON); `NOTIFIER=none` desativa. Telegram pode ser adicionado implementando o protocolo `Notifier`.
+- Mensagem contém só data, tipo e métricas (bark, howl, rms, pico, contraste, clipped) — nenhum áudio.
+- 56 testes passando, incluindo integração HTTP real contra servidor local: POST do ntfy (path/título/corpo), webhook JSON, destino offline retornando False sem exceção, retry até sucesso, desistência após máximo de tentativas, deduplicação e fila limitada.
+- Detecção independe de internet: o detector só faz `enqueue` não-bloqueante; falhas de rede consomem tentativas e descartam sem afetar a captura.
+
 ### Etapa 8 — Calibrar com gravações reais
 
 Criar conjuntos rotulados:

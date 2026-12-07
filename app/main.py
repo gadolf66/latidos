@@ -20,6 +20,7 @@ from .config import load
 from .events import EventStateMachine, WindowDecision, decide
 from .loudness import BackgroundTracker, EventMeter
 from .model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
+from .notifiers import Notification, NotificationService, build_notifier
 
 log = logging.getLogger("main")
 
@@ -45,6 +46,13 @@ def main() -> None:
         event_end_misses=cfg.event_end_misses,
         alert_cooldown_s=cfg.alert_cooldown_s,
     )
+    notifier = build_notifier(cfg)
+    servico_notif = (NotificationService(
+        notifier, queue_max=cfg.notify_queue_max,
+        max_attempts=cfg.notify_max_attempts,
+        backoff_s=cfg.notify_backoff_s) if notifier else None)
+    if servico_notif:
+        servico_notif.start()
 
     pcm_queue: "queue.Queue[bytes]" = queue.Queue(maxsize=cfg.queue_max_blocks)
     stop = threading.Event()
@@ -146,11 +154,25 @@ def main() -> None:
                         evento.pico_max_dbfs,
                         evento.contraste_max_db if evento.contraste_max_db is not None else float("nan"),
                         evento.clipped_total)
+                    if servico_notif is not None:
+                        n = Notification(
+                            tipo="latido",
+                            quando=time.strftime("%Y-%m-%dT%H:%M:%S"),
+                            bark=evento.bark_max, howl=evento.howl_max,
+                            rms_evento_dbfs=evento.rms_evento_max_dbfs,
+                            pico_dbfs=evento.pico_max_dbfs,
+                            contraste_db=evento.contraste_max_db,
+                            clipped=evento.clipped_total)
+                        if not servico_notif.enqueue(n):
+                            log.warning("fila de notificações cheia — alerta perdido")
                 else:
                     log.info("evento confirmado, alerta suprimido (cooldown)")
 
     stop.set()
     capture.join(timeout=15)
+    if servico_notif is not None:
+        servico_notif.stop()
+        servico_notif.join(timeout=20)
 
     avg_ms = (sum(inf_ms) / len(inf_ms)) if inf_ms else 0.0
     p95_ms = float(np.percentile(inf_ms, 95)) if inf_ms else 0.0
@@ -160,6 +182,12 @@ def main() -> None:
              bark_max, bark_detections, howl_max)
     log.info("eventos: abertos=%d alertas=%d suprimidos=%d",
              maquina.events_opened, maquina.alerts, maquina.alerts_suppressed)
+    if servico_notif is not None:
+        log.info("notificações: enviadas=%d falhas=%d descartadas=%d "
+                 "fila_cheia=%d agrupadas=%d",
+                 servico_notif.sent, servico_notif.failed,
+                 servico_notif.dropped, servico_notif.discarded_queue_full,
+                 servico_notif.agrupadas_total)
     log.info("produtor: %d blocos lidos, %d descartados, %d reconexões | "
              "drenagens de atraso: %d",
              capture.blocks_read, capture.blocks_dropped, capture.reconnects,
