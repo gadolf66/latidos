@@ -84,6 +84,7 @@ def main() -> None:
     block_bytes_samples = cfg.block_bytes // 2
     report_bark_max = 0.0
     report_howl_max = 0.0
+    report_rms_max = -120.0
 
     while not stop.is_set():
         if seconds and time.monotonic() - t0 >= seconds:
@@ -104,12 +105,14 @@ def main() -> None:
             backlog_s = pcm_queue.qsize() * block_bytes_samples / cfg.sample_rate
             avg_ms = (sum(inf_ms) / len(inf_ms)) if inf_ms else 0.0
             log.info("saúde: janelas=%d inf=%.1fms(méd) backlog=%.1fs "
-                     "descartes_prod=%d reconexões=%d bark_max=%.2f howl_max=%.2f",
+                     "descartes_prod=%d reconexões=%d bark_max=%.2f howl_max=%.2f "
+                     "rms_max=%.1fdBFS",
                      windows, avg_ms, backlog_s,
                      capture.blocks_dropped, capture.reconnects,
-                     report_bark_max, report_howl_max)
+                     report_bark_max, report_howl_max, report_rms_max)
             report_bark_max = 0.0
             report_howl_max = 0.0
+            report_rms_max = -120.0
             last_report = now
 
         try:
@@ -144,6 +147,7 @@ def main() -> None:
             howl_max = max(howl_max, howl)
             report_bark_max = max(report_bark_max, bark)
             report_howl_max = max(report_howl_max, howl)
+            report_rms_max = max(report_rms_max, m.rms_evento_dbfs)
 
             m = meter.measure(w, fundo.current())
             fundo_db = fundo.current()
