@@ -147,6 +147,15 @@ Critério de saída: captura contínua e inteligível, convertida corretamente p
 
 Critério de saída: inferência correta em arquivos conhecidos e margem confortável para processamento em tempo real.
 
+**Execução — 2026-12-07: concluída** (neste hardware de desenvolvimento; medir no Dell alvo antes de fixar limites)
+
+- Docker 29.10 e Compose v5.8 já instalados; imagem base `python:3.12-slim` + FFmpeg 7.x, dependências fixadas: `ai-edge-litert==2.4.1`, `numpy==2.5.5`, `requests==2.34.2`.
+- Modelo `models/yamnet.tflite` (4,1 MB, float32) obtido do bucket oficial `mediapipe-models` (Google); SHA-256 em `models/checksums.sha256`. Mapa de classes do repositório oficial `tensorflow/models` (521 classes), **zero divergências** contra a label list embutida no modelo.
+- Assinatura do modelo: entrada `waveform` **[15600]** float32 (PCM de 0,975 s @16 kHz — o modelo recebe PCM, não espectrograma); saída **[1, 521]** float32. Índices: **Bark=70, Howl=72**, Yip=71, Whimper (dog)=75, Dog=69.
+- Inferência nos WAVs rotulados da Etapa 1 (janela 0,975 s, hop 0,48 s, sem normalização de pico): cão do usuário (ambos os trechos) Bark 0,67–0,80; humano simulando Bark 0,26–0,33; vizinho grosso distante Bark 0,33; vizinho fino fraco 0,02; fundo e barulho de móveis ≤0,04. Howl ≈0 em todos (sem uivos na amostra — cobrir na Etapa 8).
+- Desempenho neste Ryzen 7 5800H: **2,0 ms por inferência** (máx 2,5 ms) contra orçamento de 480 ms por hop — margem de ~240×. RSS 64,6 MB. **Números não representam o Dell Core 2 alvo**; revalidar lá antes de fixar `cpus`/`mem_limit`.
+- Ponto de atenção para calibração: latido distante "grosso" do vizinho pontuou Bark 0,33 — reforça a decisão combinada classe+intensidade do plano.
+
 ### Etapa 3 — Implementar captura contínua
 
 O FFmpeg deve selecionar explicitamente a primeira trilha de áudio e gerar PCM em `stdout`, conceitualmente equivalente a:

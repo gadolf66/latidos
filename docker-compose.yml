@@ -1,0 +1,15 @@
+services:
+  detector:
+    build: .
+    image: latidos-detector:local
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # cpus: "..."  # definir após medição no hardware real
+    # mem_limit: ...  # definir após medição no hardware real
