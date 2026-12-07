@@ -11,4 +11,4 @@ exec docker run --rm \
   -e RTSP_URL -e CAPTURE_SECONDS -e LOG_LEVEL \
   -v "$PWD/app:/app/app:ro" \
   -v "$PWD/models:/app/models:ro" \
-  latidos-detector:etapa3 python -m app.main
+  ${IMAGE:-latidos-detector:etapa3} python -m app.main
