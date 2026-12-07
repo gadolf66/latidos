@@ -1,0 +1,356 @@
+# Plano de implementação — Detector de latidos e uivos com TC70 e YAMNet
+
+Data do planejamento: 2026-12-05
+
+## 1. Objetivo
+
+Implementar no Debian 13 com Docker Compose, um serviço contínuo que:
+
+1. conecte-se ao fluxo RTSP da câmera TC70;
+2. processe somente o áudio;
+3. detecte latidos e uivos com YAMNet em LiteRT/TFLite;
+4. diferencie, como primeira aproximação, sons fortes/próximos de sons fracos/distantes;
+5. confirme eventos ao longo de várias análises;
+6. envie notificações sem bloquear a captura de áudio;
+7. recupere-se de falhas da câmera, da rede, do FFmpeg e do processo principal.
+
+O objetivo da separação por intensidade é priorizar os latidos altos dos cães do usuário e reduzir alertas causados pelos latidos mais baixos e distantes dos cães do vizinho. Essa separação não constitui identificação individual dos animais e só poderá ser considerada confiável após calibração com gravações reais.
+
+## 2. Contexto conhecido
+
+- Câmera: TC70.
+- Computador: Dell OptiPlex antigo, com Core 2 Duo ou Core 2 Quad.
+- Sistema: Debian 13.
+- Memória: 4 GB, compartilhada com outros serviços.
+- Restrição: evitar decodificação e análise contínua de vídeo.
+- Fluxo RTSP citado inicialmente: `rtsp://usuario:senha@IP_TC70:554/stream2`.
+- O caminho `/stream2`, suas credenciais e a presença de áudio ainda precisam ser validados na câmera real.
+- Canal de notificação inicial sugerido: ntfy. O código deve permitir substituí-lo por Telegram ou webhook.
+
+Não presumir consumo inferior a 10% de CPU nem uma faixa específica de memória antes de medir no hardware real.
+
+## 3. Decisões técnicas
+
+- Executar com Docker Compose para isolar dependências e facilitar atualizações, aceitando o overhead de container no hardware limitado.
+- Imagem base enxuta (ex.: `python:3.12-slim`) com FFmpeg instalado via apt; modelo e mapa de classes em volume, não baixados a cada inicialização.
+- Credenciais fornecidas ao container via `env_file` com permissões restritas, nunca no Dockerfile nem no compose versionado.
+- Limites de CPU e memória do container (`cpus`, `mem_limit`) definidos somente após medição no hardware real.
+- Usar FFmpeg para captura, seleção da trilha de áudio, conversão para mono e reamostragem para 16 kHz.
+- Produzir PCM assinado de 16 bits, little-endian (`s16le`).
+- Usar `ai-edge-litert` como runtime principal. Utilizar `tflite-runtime` somente se sua compatibilidade for comprovada.
+- Fixar as versões das dependências após a validação.
+- Armazenar o modelo e o mapa de classes localmente; não baixar dependências ou modelo a cada inicialização.
+- Manter credenciais e tokens fora do código-fonte, do Dockerfile e do compose versionado (usar `env_file` restrito ou variáveis de ambiente injetadas na execução).
+- Logs pelo driver de logging do Docker (journald ou json-file com rotação) e reinício automático via política de restart do Compose.
+
+## 4. Arquitetura
+
+```text
+TC70 / RTSP
+    │
+    ▼
+FFmpeg ──► PCM mono, 16 kHz, signed 16-bit little-endian
+    │
+    ▼
+Leitura robusta de blocos e buffer circular
+    │
+    ├──► Medições de intensidade no PCM preservado
+    │       ├── RMS do evento
+    │       ├── pico do evento
+    │       ├── RMS do ruído de fundo
+    │       └── contraste evento/fundo
+    │
+    ▼
+Conversão int16 → float32 no intervalo [-1, +1]
+    │
+    ▼
+YAMNet TFLite / LiteRT
+    │
+    ▼
+Pontuações Bark e Howl
+    │
+    ▼
+Combinação: classe + intensidade + contraste com o fundo
+    │
+    ▼
+Confirmação temporal e máquina de estados
+    │
+    ├──► Registro no journald
+    │
+    └──► Fila limitada ──► ntfy/Telegram/webhook
+```
+
+O YAMNet original trabalha com áudio mono de 16 kHz e janelas de aproximadamente 0,96 segundo, com novas análises a cada 0,48 segundo quando utilizado com sobreposição. A implementação definitiva deve respeitar a assinatura do arquivo TFLite efetivamente escolhido.
+
+Referências gerais:
+
+- YAMNet: https://www.tensorflow.org/tutorials/audio/transfer_learning_audio
+- LiteRT para Python: https://pypi.org/project/ai-edge-litert/
+
+## 5. Regras importantes sobre os limiares
+
+Os limiares de `Bark` e `Howl` são cortes sobre pontuações do classificador. Eles não representam volume, distância, frequência ou certeza estatisticamente calibrada.
+
+Não usar apenas um limiar mais alto de `Bark` para tentar excluir latidos distantes. Um latido fraco e claro ainda pode receber pontuação elevada.
+
+A decisão deve combinar:
+
+```text
+som_de_cao =
+    Bark >= BARK_THRESHOLD
+    ou Howl >= HOWL_THRESHOLD
+
+som_proximo =
+    intensidade_do_evento >= LOUDNESS_THRESHOLD
+    e contraste_com_o_fundo >= SNR_THRESHOLD
+
+candidato_a_alerta = som_de_cao e som_proximo
+```
+
+Os valores de volume e contraste devem ser definidos por calibração, não por estimativas genéricas.
+
+## 6. Etapas de implementação
+
+### Etapa 1 — Validar câmera e fluxo de áudio
+
+- Confirmar endereço IP, porta, usuário, senha e caminho RTSP.
+- Verificar com `ffprobe` se `/stream2` possui trilha de áudio.
+- Identificar codec, taxa de amostragem e número de canais.
+- Testar `/stream1` se o fluxo secundário não tiver áudio ou se sua qualidade for insuficiente.
+- Confirmar se microfone e áudio estão habilitados na TC70.
+- Gravar amostras e verificar volume, cortes, eco, ruído e clipping.
+- Medir CPU e memória do FFmpeg isoladamente durante aproximadamente dez minutos.
+
+Critério de saída: captura contínua e inteligível, convertida corretamente para 16 kHz mono.
+
+### Etapa 2 — Preparar ambiente e validar o modelo
+
+- Instalar Docker e o plugin Compose no Debian 13.
+- Criar `Dockerfile` e `docker-compose.yml`.
+- Instalar NumPy, Requests e `ai-edge-litert` (fixados no `requirements.txt` da imagem).
+- Baixar modelo e mapa de classes de fonte confiável.
+- Registrar origem, versão e checksum dos arquivos.
+- Inspecionar `input_details` e `output_details`.
+- Confirmar se o modelo recebe PCM ou espectrograma, formato das entradas e ordem das saídas.
+- Confirmar correspondência entre os índices de saída e o mapa de classes.
+- Testar com arquivos WAV antes de conectar o detector ao stream.
+- Medir tempo de inferência e memória no Core 2.
+
+Critério de saída: inferência correta em arquivos conhecidos e margem confortável para processamento em tempo real.
+
+### Etapa 3 — Implementar captura contínua
+
+O FFmpeg deve selecionar explicitamente a primeira trilha de áudio e gerar PCM em `stdout`, conceitualmente equivalente a:
+
+```bash
+ffmpeg -nostdin -rtsp_transport tcp -i "$RTSP_URL" \
+  -map 0:a:0 -vn -ac 1 -ar 16000 \
+  -c:a pcm_s16le -f s16le pipe:1
+```
+
+Requisitos do leitor:
+
+- não presumir que cada leitura retorna o bloco inteiro;
+- acumular bytes até completar cada bloco;
+- manter buffer circular e filas estritamente limitadas;
+- não criar backlog ilimitado de áudio;
+- detectar EOF, encerramento do FFmpeg e ausência prolongada de dados;
+- registrar erros sem expor a URL com credenciais;
+- terminar ou reconectar de maneira controlada quando necessário.
+
+Não aplicar `loudnorm`, `dynaudnorm`, ganho automático ou normalização pelo pico de cada janela.
+
+### Etapa 4 — Implementar janelamento e inferência
+
+- Preservar o PCM original para medições de amplitude.
+- Converter amostras para `float32`, normalmente dividindo os valores `int16` por `32768.0`.
+- Usar janelas compatíveis com o modelo; como ponto de partida, janela de 0,96 segundo e avanço de 0,48 segundo.
+- Não normalizar cada janela pelo próprio pico, pois isso eliminaria a diferença de intensidade.
+- Validar formas, tipos, índices e saídas do modelo.
+- Registrar periodicamente tempo de inferência e atraso de processamento.
+
+Se a inferência não acompanhar o áudio, o programa deve sinalizar a condição e evitar atraso crescente.
+
+### Etapa 5 — Medir intensidade e ruído de fundo
+
+Calcular, a partir do PCM preservado:
+
+- RMS em dBFS;
+- pico em dBFS;
+- nível de fundo móvel, calculado em períodos sem evento;
+- diferença entre a intensidade do evento e o fundo.
+
+Evitar que o silêncio de uma janela longa dilua um latido curto. Se necessário, calcular RMS em quadros curtos e agregar os quadros ativos ou um percentil alto durante o evento.
+
+Verificar se a câmera utiliza AGC/controle automático de ganho. Se houver opção, testar com AGC desativado, pois ele pode elevar sons distantes e comprimir a diferença entre latidos próximos e distantes.
+
+### Etapa 6 — Implementar confirmação temporal
+
+Classes iniciais:
+
+- `Bark`;
+- `Howl`.
+
+`Yip` e `Whimper (dog)` poderão ser avaliadas posteriormente. A classe genérica `Dog` não deve disparar alertas sozinha.
+
+Configuração inicial de teste:
+
+- três candidatos positivos entre as últimas cinco análises;
+- sequência configurável de resultados negativos para encerrar o evento;
+- um alerta por evento;
+- intervalo mínimo inicial de 60 segundos entre alertas;
+- limiares independentes para classificação, intensidade e contraste.
+
+Esses valores são pontos de partida e devem ser ajustados por calibração.
+
+### Etapa 7 — Implementar notificações assíncronas
+
+- Separar o notificador do loop de captura.
+- Usar fila pequena e limitada.
+- Definir timeout em todas as requisições.
+- Aplicar tentativas limitadas com espera progressiva.
+- Agrupar ou descartar alertas duplicados já pendentes.
+- Manter a detecção funcionando quando a internet estiver indisponível.
+- Enviar inicialmente apenas data, tipo de evento e pontuações/medições necessárias; não enviar áudio por padrão.
+- Para ntfy, utilizar tópico longo e difícil de adivinhar.
+
+### Etapa 8 — Calibrar com gravações reais
+
+Criar conjuntos rotulados:
+
+- cães do usuário latindo alto;
+- cães do usuário em diferentes posições e distâncias;
+- cães do vizinho latindo mais baixo e distante;
+- vozes, televisão, música, portas, veículos e outros ruídos;
+- silêncio e ruído ambiente sem cães.
+
+Separar dados de calibração e validação.
+
+Durante o modo de observação, registrar:
+
+```text
+timestamp
+score_bark
+score_howl
+rms_evento_dbfs
+pico_evento_dbfs
+rms_fundo_dbfs
+contraste_evento_fundo_db
+decisao_dos_limiares
+rotulo_manual_da_amostra
+```
+
+Avaliar se as distribuições dos cães do usuário e do vizinho apresentam separação útil. Se houver grande sobreposição, não prometer distinção confiável apenas por amplitude. Nesse caso, avaliar outro posicionamento de câmera/microfone ou um classificador específico treinado com gravações dos dois contextos.
+
+### Etapa 9 — Instalar com Docker Compose
+
+Criar `Dockerfile` (imagem slim com FFmpeg e dependências Python fixadas) e `docker-compose.yml` com:
+
+- `restart: unless-stopped` para reinício após falhas e na inicialização do Docker;
+- `env_file` para segredos e configuração, com permissões restritas e fora do versionamento;
+- volume para o modelo e mapa de classes (`models/`), de modo que nada seja baixado a cada subida;
+- healthcheck simples (ex.: verificação de processo ou arquivo de saúde atualizado pelo programa);
+- driver de logging com rotação (journald ou json-file com `max-size`/`max-file`);
+- `cpus` e `mem_limit` definidos somente após medir o consumo real;
+- rede sem portas publicadas, pois o container só precisa de saída para a câmera e para o serviço de notificação.
+
+Dividir a recuperação:
+
+- falhas transitórias do stream: tentativas controladas pelo programa;
+- encerramento inesperado ou falha irrecuperável: reinício pelo Docker (`restart: unless-stopped`).
+
+Opcionalmente, uma unidade systemd mínima pode garantir que o Docker suba o compose na inicialização do servidor, mas a recuperação do processo fica a cargo da política de restart.
+
+## 7. Configuração prevista
+
+Usar variáveis equivalentes a:
+
+```text
+RTSP_URL=
+RTSP_TRANSPORT=tcp
+AUDIO_SAMPLE_RATE=16000
+WINDOW_SECONDS=0.96
+HOP_SECONDS=0.48
+BARK_THRESHOLD=
+HOWL_THRESHOLD=
+LOUDNESS_THRESHOLD=
+SNR_THRESHOLD=
+DETECTIONS_REQUIRED=3
+DETECTION_WINDOW=5
+EVENT_END_MISSES=
+ALERT_COOLDOWN_SECONDS=60
+NOTIFIER=ntfy
+NTFY_URL=
+NTFY_TOPIC=
+LOG_LEVEL=INFO
+```
+
+Não preencher limiares de classificação ou intensidade como valores definitivos antes da calibração.
+
+O arquivo real de segredos deve ter permissões restritas e não deve ser versionado. Disponibilizar somente um arquivo de exemplo sem credenciais.
+
+## 8. Estrutura sugerida do código
+
+Separar responsabilidades, sem exigir exatamente estes nomes:
+
+```text
+app/main.py             # inicialização e coordenação
+app/audio.py            # subprocesso FFmpeg e leitura PCM
+app/model.py            # adaptação da entrada e inferência YAMNet
+app/loudness.py         # RMS, pico, fundo e contraste
+app/events.py           # confirmação temporal e cooldown
+app/notifiers.py        # ntfy e alternativas
+app/config.py           # configuração e validação
+Dockerfile
+docker-compose.yml
+.dockerignore
+models/                 # modelo e mapa de classes (montado como volume)
+tests/                  # testes unitários e integração com WAVs
+systemd/                # unidade opcional para subir o compose na inicialização
+requirements.txt
+README.md
+```
+
+## 9. Testes obrigatórios
+
+1. Conversão PCM e preservação de amplitude.
+2. Janelas, sobreposição e leitura parcial de blocos.
+3. Correspondência entre saídas do modelo e classes.
+4. Medição de RMS, pico, fundo e contraste.
+5. Confirmação temporal, encerramento do evento e cooldown.
+6. Separação das amostras reais de cães próximos e distantes.
+7. Uma única notificação por evento.
+8. Internet indisponível sem bloqueio da captura.
+9. Reinício da câmera com recuperação automática.
+10. Queda de rede sem loop acelerado de tentativas.
+11. Encerramento do FFmpeg com recuperação controlada.
+12. Operação por pelo menos 72 horas sem crescimento contínuo de memória.
+
+## 10. Critérios de aceitação
+
+- O serviço processa somente áudio em operação normal.
+- O modelo acompanha o fluxo em tempo real com margem.
+- Não há filas ilimitadas nem atraso crescente.
+- Os resultados dos testes com WAVs são reproduzíveis.
+- O modo de observação permite medir falsos alertas por hora e detecções corretas.
+- O envio de notificações não interfere na captura.
+- Quedas de câmera, rede e FFmpeg são recuperadas sem intervenção manual.
+- O consumo de CPU e memória foi medido e considerado aceitável para o equipamento.
+- A separação por intensidade só é habilitada como critério de alerta depois de demonstrar separação útil nas gravações reais.
+
+## 11. Ordem de execução recomendada
+
+1. Validar RTSP e áudio.
+2. Validar o modelo TFLite e suas entradas/saídas.
+3. Medir FFmpeg e inferência no hardware.
+4. Implementar detecção offline com WAVs.
+5. Implementar captura contínua.
+6. Acrescentar intensidade, ruído de fundo e contraste.
+7. Operar em modo de observação e calibrar.
+8. Habilitar alertas assíncronos.
+9. Implantar com Docker Compose (Dockerfile, compose, env_file protegido) e proteger o serviço.
+10. Executar testes de falha e operação prolongada.
+
+## 12. Limitação esperada
+
+A solução proposta diferencia principalmente “latido forte/próximo” de “latido fraco/distante”. Ela não identifica individualmente os cães. Latidos ocasionais fora do padrão, alterações de posição, AGC e condições acústicas podem gerar falsos positivos ou falsos negativos. A decisão sobre a confiabilidade deve ser baseada nas gravações e métricas obtidas na instalação real.
