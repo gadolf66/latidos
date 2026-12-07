@@ -189,8 +189,6 @@ Não aplicar `loudnorm`, `dynaudnorm`, ganho automático ou normalização pelo 
 
 ### Etapa 4 — Implementar janelamento e inferência
 
-### Etapa 4 — Implementar janelamento e inferência
-
 - Preservar o PCM original para medições de amplitude.
 - Converter amostras para `float32`, normalmente dividindo os valores `int16` por `32768.0`.
 - Usar janelas compatíveis com o modelo; como ponto de partida, janela de 0,96 segundo e avanço de 0,48 segundo.
