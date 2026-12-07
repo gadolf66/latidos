@@ -15,7 +15,10 @@ import zipfile
 import resource
 
 import numpy as np
-from ai_edge_litert.interpreter import Interpreter
+try:
+    from ai_edge_litert.interpreter import Interpreter
+except ImportError:  # fallback para CPUs sem as instruções exigidas pelo ai-edge-litert
+    from tflite_runtime.interpreter import Interpreter
 
 MODEL_PATH = "models/yamnet.tflite"
 CLASS_MAP_PATH = "models/yamnet_class_map.csv"
