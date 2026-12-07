@@ -179,6 +179,14 @@ Requisitos do leitor:
 
 Não aplicar `loudnorm`, `dynaudnorm`, ganho automático ou normalização pelo pico de cada janela.
 
+**Execução — 2026-12-07: concluída**
+
+- `app/audio.py` implementado: comando FFmpeg fixo (`-nostdin -rtsp_transport tcp -use_wallclock_as_timestamps 1 -i URL -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le -f s16le pipe:1`), leitor com montagem de blocos a partir de leituras parciais, detecção de EOF/morte do processo/ausência prolongada (timeout configurável), coleta de stderr mascarado ao encerrar, e thread produtora com fila estritamente limitada (descarta o bloco mais antigo em saturação) e reconexão com espera progressiva (5s → 60s).
+- Sem normalização de ganho, conforme exigido.
+- 9 testes unitários/integração passando (blocos parciais, EOF, timeout sem dados, processo morto, fila limitada, máscara de credenciais, comando FFmpeg, validação de config).
+- Ao vivo na TC70: 20 s com 99,2% do áudio esperado, 0 descartes, 0 reconexões; queda do FFmpeg forçada (SIGKILL) recuperada com reconexão em 5 s, captura retomando (88,2% no total da janela de 45 s incluindo o gap). Credenciais nunca aparecem nos logs.
+- `docker-compose.yml` passou a usar `Dockerfile.dell` (tflite-runtime) como runtime único, já comprovado nos dois hardwares.
+
 ### Etapa 4 — Implementar janelamento e inferência
 
 - Preservar o PCM original para medições de amplitude.

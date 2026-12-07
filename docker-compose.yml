@@ -1,6 +1,8 @@
 services:
   detector:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.dell
     image: latidos-detector:local
     env_file: .env
     restart: unless-stopped
