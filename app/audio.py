@@ -142,11 +142,14 @@ class AudioCapture(threading.Thread):
             except OSError as e:
                 log.error("falha ao iniciar o FFmpeg: %s", e)
             else:
-                attempts = 0
                 while not self._stop_event.is_set():
                     block = reader.read_block()
                     if block is None:
                         break
+                    # sessão entregando dados: o backoff volta ao início;
+                    # sem dados (ex.: câmera offline), o contador cresce e
+                    # a espera entre tentativas progride
+                    attempts = 0
                     self.blocks_read += 1
                     self._put_bounded(block)
             finally:
