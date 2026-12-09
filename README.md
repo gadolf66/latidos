@@ -12,7 +12,7 @@ de calibração (Etapa 8).
 ## Estrutura
 
 ```
-app/            código da aplicação (main, audio, model, loudness, events, notifiers, config)
+app/            código da aplicação (main, audio, model, loudness, events, notifiers, config, dashboard)
 models/         yamnet.tflite + mapa de classes + checksums (SHA-256)
 tests/          testes unitários/integração e scripts de validação
 docs/           plano de implementação
@@ -34,7 +34,27 @@ docker compose logs -f detector
 docker compose ps      # status + healthcheck
 ```
 
-## Rodar os testes (63 testes, rodam em container)
+## Painel diário
+
+Gera um HTML interativo e autônomo, sem dependências externas, com mapa de calor
+de episódios e probabilidade máxima de uivo, linha do tempo sincronizada,
+tooltips e zoom. O filtro usa o segundo timestamp (horário local) de cada linha;
+a data padrão é ontem no fuso local da máquina.
+
+```bash
+python3 -m app.dashboard --log latidos-detector-1.log --data 2026-12-08
+# ou escolha o destino:
+python3 -m app.dashboard --log latidos-detector-1.log --data 2026-12-08 \
+  --saida painel-2026-12-08.html
+```
+
+A saída contém somente os dados agregados, sem copiar endereços RTSP ou outras
+linhas do log. No mapa, blocos sem monitoramento são distinguíveis de blocos
+monitorados sem episódios. Na linha do tempo, preenchimento e anel representam
+`bark_max` e `howl_max`, respectivamente; probabilidade de uivo não é apresentada
+como confirmação independente de uivo.
+
+## Rodar os testes (em container)
 
 ```bash
 bash tests/rodar_testes.sh          # unitários + integração (HTTP local, WAVs rotulados)

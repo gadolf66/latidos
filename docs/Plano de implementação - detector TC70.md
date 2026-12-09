@@ -333,6 +333,18 @@ Opcionalmente, uma unidade systemd mínima pode garantir que o Docker suba o com
 - Deploy no srv2: `.env` criado (permissão 600, fora do versionamento) com `NOTIFIER=none` (modo de observação pura para a Etapa 8); `docker compose up -d`; container **healthy** processando a TC70 ao vivo: inferência ~197–280 ms (≈200 ms estável), backlog ≤0,3 s, zero descartes/reconexões, ~125 janelas/57 s (ritmo esperado ~2,1/s). Consumo medido: **CPU ~131% (1,3 dos 2 núcleos), RAM 140,5 MiB**.
 - Unidade `systemd/latidos-compose.service` disponibilizada (opcional; com `restart: unless-stopped` o Docker já recria o container no boot).
 
+### Etapa 10 — Painel diário de episódios
+
+**Execução — 2026-12-09: concluída**
+
+- `app/dashboard.py` gera HTML interativo autônomo, sem dependências externas, com duas faixas de calor e linha do tempo no mesmo eixo de 00:00 a 24:00. A data pode ser informada por `--data`; por padrão, usa ontem no fuso local da máquina.
+- O parser filtra pelo segundo timestamp (horário local), reconstrói episódios encerrados e inclui tanto alertas emitidos quanto suprimidos por cooldown. Os 144 blocos de 10 minutos distinguem zero episódios de ausência de monitoramento.
+- A faixa de uivos usa o maior `howl_max` dos registros de saúde por bloco e é identificada como probabilidade máxima, não como confirmação independente de uivo. Na linha do tempo, preenchimento e anel representam separadamente `bark_max` e `howl_max`.
+- O parser aceita o formato antigo e o formato com `tipo` e `howl_max` no encerramento, preservando eventos `latido`, `uivo` e `latido_e_uivo`. O início e a duração são aproximados pela associação temporal entre observações, confirmação e encerramento, pois o formato antigo não tem identificador de episódio.
+- Validação do dia local 08/12/2026: 307 episódios encerrados, 51 alertas emitidos, 256 suprimidos, 1.221 observações e 16.865 registros de saúde, reproduzindo os totais de referência. Maior atividade em 16:00–16:10 (39 episódios), maior `bark_max` 0,94 e maior probabilidade de uivo 0,92.
+- Todos os 307 episódios tiveram confirmação e observações associadas; 1.173 observações entraram nesses episódios e 48 ficaram fora da reconstrução, compatíveis com candidatos não confirmados ou limites da associação temporal.
+- A renderização foi exercitada no Chromium: 288 células, 307 pontos, tooltips, zoom/reset e ausência de erros JavaScript ou endereços RTSP na saída. Logs e painéis HTML/PNG gerados permanecem fora do versionamento.
+
 ## 7. Configuração prevista
 
 Usar variáveis equivalentes a:
@@ -373,6 +385,7 @@ app/loudness.py         # RMS, pico, fundo e contraste
 app/events.py           # confirmação temporal e cooldown
 app/notifiers.py        # ntfy e alternativas
 app/config.py           # configuração e validação
+app/dashboard.py        # parser dos logs e painel diário interativo
 Dockerfile
 docker-compose.yml
 .dockerignore
