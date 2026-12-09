@@ -23,12 +23,16 @@ import requests
 
 log = logging.getLogger("notifier")
 
-TITLES = {"latido": "Latido detectado", "uivo": "Uivo detectado"}
+TITLES = {
+    "latido": "Latido detectado",
+    "uivo": "Uivo detectado",
+    "latido_e_uivo": "Latido e uivo detectados",
+}
 
 
 @dataclass(frozen=True)
 class Notification:
-    tipo: str            # "latido" | "uivo"
+    tipo: str            # "latido" | "uivo" | "latido_e_uivo"
     quando: str          # ISO-8601 local
     bark: float
     howl: float

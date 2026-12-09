@@ -112,6 +112,22 @@ class TestNotificationService(unittest.TestCase):
         self.assertEqual(svc.sent, 1)
         self.assertEqual(fake.mensagens[0][1], "Latido detectado")
 
+    def test_entrega_uivo(self):
+        fake = FakeNotifier()
+        svc = self.start_service(fake)
+        svc.enqueue(make_notification(tipo="uivo"))
+        self.wait_for(lambda: fake.chamadas > 0)
+        self.assertEqual(svc.sent, 1)
+        self.assertEqual(fake.mensagens[0][1], "Uivo detectado")
+
+    def test_entrega_evento_misto(self):
+        fake = FakeNotifier()
+        svc = self.start_service(fake)
+        svc.enqueue(make_notification(tipo="latido_e_uivo"))
+        self.wait_for(lambda: fake.chamadas > 0)
+        self.assertEqual(svc.sent, 1)
+        self.assertEqual(fake.mensagens[0][1], "Latido e uivo detectados")
+
     def test_retry_progressivo_ate_sucesso(self):
         fake = FakeNotifier(falhar=2)
         svc = self.start_service(fake, max_attempts=3, backoff_s=0.05)

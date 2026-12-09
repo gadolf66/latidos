@@ -1,4 +1,4 @@
-"""Configuração e validação do detector de latidos."""
+"""Configuração e validação do detector de latidos e uivos."""
 from __future__ import annotations
 
 import os

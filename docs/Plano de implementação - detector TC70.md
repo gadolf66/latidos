@@ -272,6 +272,12 @@ Esses valores são pontos de partida e devem ser ajustados por calibração.
 - 56 testes passando, incluindo integração HTTP real contra servidor local: POST do ntfy (path/título/corpo), webhook JSON, destino offline retornando False sem exceção, retry até sucesso, desistência após máximo de tentativas, deduplicação e fila limitada.
 - Detecção independe de internet: o detector só faz `enqueue` não-bloqueante; falhas de rede consomem tentativas e descartam sem afetar a captura.
 
+**Ajuste — 2026-12-09: identificação de latidos e uivos**
+
+- `classificar()` identifica quais classes atingiram seus limiares; a máquina de estados conserva essa origem durante a confirmação e produz eventos `latido`, `uivo` ou `latido_e_uivo`, mantendo um único alerta por evento e cooldown global.
+- Logs e notificações usam o tipo confirmado, em vez de rotular todo evento como latido. Eventos mistos usam o título "Latido e uivo detectados" e agrupamento próprio na fila.
+- Os limiares e as regras de intensidade, contraste e confirmação temporal não foram alterados. `HOWL_THRESHOLD=0,5` permanece provisório até validação com uivos reais rotulados.
+
 ### Etapa 8 — Calibrar com gravações reais
 
 Criar conjuntos rotulados:
@@ -419,4 +425,4 @@ README.md
 
 ## 12. Limitação esperada
 
-A solução proposta diferencia principalmente “latido forte/próximo” de “latido fraco/distante”. Ela não identifica individualmente os cães. Latidos ocasionais fora do padrão, alterações de posição, AGC e condições acústicas podem gerar falsos positivos ou falsos negativos. A decisão sobre a confiabilidade deve ser baseada nas gravações e métricas obtidas na instalação real.
+A solução proposta diferencia principalmente sons fortes/próximos de fracos/distantes. Ela não identifica individualmente os cães. Latidos e uivos ocasionais fora do padrão, alterações de posição, AGC e condições acústicas podem gerar falsos positivos ou falsos negativos. A decisão sobre a confiabilidade deve ser baseada nas gravações e métricas obtidas na instalação real.

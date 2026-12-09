@@ -3,13 +3,18 @@ from __future__ import annotations
 
 import unittest
 
-from app.events import EventStateMachine, WindowDecision, decide
+from app.events import EventStateMachine, WindowDecision, classificar, decide
 
 
 def make_decision(candidato: bool, bark: float = 0.8, rms: float = -20.0,
-                  contraste: float = 35.0) -> WindowDecision:
-    return WindowDecision(candidato=candidato, bark=bark if candidato else 0.1,
-                          howl=0.0, rms_evento_dbfs=rms, pico_dbfs=rms + 10,
+                  contraste: float = 35.0, howl: float = 0.0,
+                  tipo: str | None = None) -> WindowDecision:
+    if candidato and tipo is None:
+        tipo = "uivo" if howl >= 0.5 and bark < 0.5 else "latido"
+    return WindowDecision(candidato=candidato, tipo=tipo if candidato else None,
+                          bark=bark if candidato else 0.1,
+                          howl=howl if candidato else 0.0, rms_evento_dbfs=rms,
+                          pico_dbfs=rms + 10,
                           contraste_db=contraste if candidato else 5.0,
                           clipped=0)
 
@@ -47,6 +52,20 @@ class TestDecide(unittest.TestCase):
     def test_howl_conta(self):
         self.assertTrue(decide(0.1, 0.7, -30.0, 30.0, **self.TH))
 
+    def test_uivo_fraco_ou_sem_contraste_rejeitado(self):
+        self.assertFalse(decide(0.1, 0.7, -50.0, 30.0, **self.TH))
+        self.assertFalse(decide(0.1, 0.7, -30.0, 15.0, **self.TH))
+
+    def test_classificacao_por_limiar(self):
+        self.assertEqual(classificar(0.8, 0.1, bark_threshold=0.5,
+                                     howl_threshold=0.5), "latido")
+        self.assertEqual(classificar(0.1, 0.7, bark_threshold=0.5,
+                                     howl_threshold=0.5), "uivo")
+        self.assertEqual(classificar(0.8, 0.7, bark_threshold=0.5,
+                                     howl_threshold=0.5), "latido_e_uivo")
+        self.assertIsNone(classificar(0.1, 0.1, bark_threshold=0.5,
+                                      howl_threshold=0.5))
+
 
 class TestStateMachine(unittest.TestCase):
     def setUp(self):
@@ -55,11 +74,11 @@ class TestStateMachine(unittest.TestCase):
                                     event_end_misses=3, alert_cooldown_s=60.0,
                                     clock=self.clock)
 
-    def feed(self, seq: str) -> list:
+    def feed(self, seq: str, tipo: str = "latido") -> list:
         """Alimenta sequência 'TTTFFF'; retorna eventos não nulos."""
         events = []
         for ch in seq:
-            ev = self.sm.update(make_decision(ch == "T"))
+            ev = self.sm.update(make_decision(ch == "T", tipo=tipo))
             if ev is not None:
                 events.append(ev)
             self.clock.advance(0.48)
@@ -70,6 +89,27 @@ class TestStateMachine(unittest.TestCase):
         events = self.feed("T")
         self.assertEqual(len(events), 1)
         self.assertTrue(events[0].alertado)
+
+    def test_uivo_confirmado_conserva_tipo(self):
+        events = self.feed("TTT", tipo="uivo")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].tipo, "uivo")
+
+    def test_classes_diferentes_na_confirmacao_formam_evento_misto(self):
+        events = []
+        for tipo in ("latido", "uivo", "latido"):
+            ev = self.sm.update(make_decision(True, tipo=tipo))
+            if ev is not None:
+                events.append(ev)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].tipo, "latido_e_uivo")
+
+    def test_candidato_sem_tipo_falha(self):
+        with self.assertRaises(ValueError):
+            self.sm.update(WindowDecision(
+                candidato=True, tipo=None, bark=0.8, howl=0.0,
+                rms_evento_dbfs=-20.0, pico_dbfs=-10.0,
+                contraste_db=35.0, clipped=0))
 
     def test_um_alerta_por_evento(self):
         self.feed("TTT")

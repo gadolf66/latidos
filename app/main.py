@@ -16,7 +16,7 @@ import numpy as np
 
 from .audio import AudioCapture
 from .config import load
-from .events import EventStateMachine, WindowDecision, decide
+from .events import EventStateMachine, WindowDecision, classificar, decide
 from .loudness import BackgroundTracker, EventMeter
 from .model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
 from .notifiers import Notification, NotificationService, build_notifier
@@ -77,7 +77,7 @@ def main() -> None:
     inf_ms: list[float] = []
     bark_max = 0.0
     howl_max = 0.0
-    bark_detections = 0
+    candidatos = 0
     backlog_resets = 0
     last_report = t0
     last_health = t0
@@ -159,8 +159,13 @@ def main() -> None:
                 loudness_threshold_dbfs=cfg.loudness_threshold_dbfs,
                 snr_threshold_db=cfg.snr_threshold_db,
             )
+            tipo = classificar(
+                bark, howl,
+                bark_threshold=cfg.bark_threshold,
+                howl_threshold=cfg.howl_threshold,
+            ) if candidato else None
             if candidato:
-                bark_detections += 1
+                candidatos += 1
                 log.info(
                     "observação: bark=%.2f howl=%.2f rms_evento=%.1fdBFS "
                     "pico=%.1fdBFS rms_fundo=%.1fdBFS contraste=%.1fdB "
@@ -175,21 +180,22 @@ def main() -> None:
                 fundo.update(m.rms_janela_dbfs)
 
             evento = maquina.update(WindowDecision(
-                candidato=candidato, bark=bark, howl=howl,
+                candidato=candidato, tipo=tipo, bark=bark, howl=howl,
                 rms_evento_dbfs=m.rms_evento_dbfs, pico_dbfs=m.pico_dbfs,
                 contraste_db=contraste, clipped=m.clipped))
             if evento is not None:
                 if evento.alertado:
                     log.info(
-                        "ALERTA: latido confirmado (bark=%.2f howl=%.2f "
+                        "ALERTA: %s confirmado (bark=%.2f howl=%.2f "
                         "rms=%.1fdBFS pico=%.1fdBFS contraste=%.1fdB clipped=%d)",
+                        evento.tipo.replace("_", " "),
                         evento.bark_max, evento.howl_max, evento.rms_evento_max_dbfs,
                         evento.pico_max_dbfs,
                         evento.contraste_max_db if evento.contraste_max_db is not None else float("nan"),
                         evento.clipped_total)
                     if servico_notif is not None:
                         n = Notification(
-                            tipo="latido",
+                            tipo=evento.tipo,
                             quando=time.strftime("%Y-%m-%dT%H:%M:%S"),
                             bark=evento.bark_max, howl=evento.howl_max,
                             rms_evento_dbfs=evento.rms_evento_max_dbfs,
@@ -199,7 +205,8 @@ def main() -> None:
                         if not servico_notif.enqueue(n):
                             log.warning("fila de notificações cheia — alerta perdido")
                 else:
-                    log.info("evento confirmado, alerta suprimido (cooldown)")
+                    log.info("evento confirmado (%s), alerta suprimido (cooldown)",
+                             evento.tipo)
 
     stop.set()
     capture.join(timeout=15)
@@ -211,8 +218,8 @@ def main() -> None:
     p95_ms = float(np.percentile(inf_ms, 95)) if inf_ms else 0.0
     log.info("fim: %d janelas em %.0fs | inferência média=%.1fms p95=%.1fms",
              windows, seconds, avg_ms, p95_ms)
-    log.info("scores: bark máx=%.2f (%d candidatos) howl máx=%.2f",
-             bark_max, bark_detections, howl_max)
+    log.info("scores: bark máx=%.2f howl máx=%.2f (%d candidatos)",
+             bark_max, howl_max, candidatos)
     log.info("eventos: abertos=%d alertas=%d suprimidos=%d",
              maquina.events_opened, maquina.alerts, maquina.alerts_suppressed)
     if servico_notif is not None:

@@ -1,9 +1,9 @@
 """Confirmação temporal e cooldown — máquina de estados de eventos.
 
 Decisão por janela (plano §5):
-    som_de_cao    = bark >= BARK_THRESHOLD ou howl >= HOWL_THRESHOLD
+    tipo          = latido, uivo ou latido_e_uivo conforme os limiares
     som_proximo   = rms_evento >= LOUDNESS_THRESHOLD e contraste >= SNR_THRESHOLD
-    candidato     = som_de_cao e som_proximo
+    candidato     = tipo presente e som_proximo
 
 Evento abre após DETECTIONS_REQUIRED candidatos entre as últimas
 DETECTION_WINDOW análises; encerra após EVENT_END_MISSES janelas sem
@@ -17,7 +17,7 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Iterable
 
 log = logging.getLogger("events")
 
@@ -25,6 +25,7 @@ log = logging.getLogger("events")
 @dataclass(frozen=True)
 class WindowDecision:
     candidato: bool
+    tipo: str | None
     bark: float
     howl: float
     rms_evento_dbfs: float
@@ -33,21 +34,50 @@ class WindowDecision:
     clipped: int
 
 
+def classificar(bark: float, howl: float, *, bark_threshold: float,
+                howl_threshold: float) -> str | None:
+    """Identifica as classes que atingiram seus limiares, sem considerar volume."""
+    latido = bark >= bark_threshold
+    uivo = howl >= howl_threshold
+    if latido and uivo:
+        return "latido_e_uivo"
+    if latido:
+        return "latido"
+    if uivo:
+        return "uivo"
+    return None
+
+
 def decide(bark: float, howl: float, rms_evento_dbfs: float, contraste_db: float | None,
            *, bark_threshold: float, howl_threshold: float,
            loudness_threshold_dbfs: float, snr_threshold_db: float) -> bool:
     """Regra combinada do plano: classe E intensidade E contraste."""
-    som_de_cao = bark >= bark_threshold or howl >= howl_threshold
+    som_de_cao = classificar(
+        bark, howl,
+        bark_threshold=bark_threshold, howl_threshold=howl_threshold,
+    ) is not None
     som_proximo = (rms_evento_dbfs >= loudness_threshold_dbfs
                    and contraste_db is not None
                    and contraste_db >= snr_threshold_db)
     return som_de_cao and som_proximo
 
 
+def _combinar_tipos(tipos: Iterable[str | None]) -> str:
+    presentes = {tipo for tipo in tipos if tipo is not None}
+    if not presentes:
+        raise ValueError("evento confirmado sem classe de origem")
+    if presentes == {"latido"}:
+        return "latido"
+    if presentes == {"uivo"}:
+        return "uivo"
+    return "latido_e_uivo"
+
+
 @dataclass(frozen=True)
 class Event:
     """Evento confirmado; `alertado=False` indica supressão por cooldown."""
     started_at: float
+    tipo: str
     bark_max: float
     howl_max: float
     rms_evento_max_dbfs: float
@@ -81,9 +111,10 @@ class EventStateMachine:
         self._end_misses = event_end_misses
         self._cooldown = alert_cooldown_s
         self._clock = clock
-        self._history: deque[bool] = deque(maxlen=detection_window)
+        self._history: deque[str | None] = deque(maxlen=detection_window)
         self._in_event = False
         self._misses = 0
+        self._tipo: str | None = None
         self._acc = _Accum()
         self._last_alert: float | None = None
         self.events_opened = 0
@@ -98,12 +129,15 @@ class EventStateMachine:
         """Alimenta uma decisão de janela; retorna Event ao confirmar um
         evento (alertado ou suprimido por cooldown), senão None."""
         now = self._clock()
-        self._history.append(d.candidato)
+        if d.candidato and d.tipo not in {"latido", "uivo", "latido_e_uivo"}:
+            raise ValueError("candidato deve ter tipo latido, uivo ou latido_e_uivo")
+        self._history.append(d.tipo if d.candidato else None)
 
         if not self._in_event:
-            if sum(self._history) >= self._required:
+            if sum(tipo is not None for tipo in self._history) >= self._required:
                 self._in_event = True
                 self._misses = 0
+                self._tipo = _combinar_tipos(self._history)
                 self.events_opened += 1
                 self._acc = _Accum(started_at=now)
                 self._accumulate(d)
@@ -119,12 +153,13 @@ class EventStateMachine:
         if self._misses >= self._end_misses:
             self._in_event = False
             self._misses = 0
-            log.info("evento encerrado: janelas=%d bark_max=%.2f rms_max=%.1fdBFS "
-                     "contraste_max=%.1fdB clipped=%d",
-                     self._acc.janelas, self._acc.bark_max,
+            log.info("evento encerrado: tipo=%s janelas=%d bark_max=%.2f howl_max=%.2f "
+                     "rms_max=%.1fdBFS contraste_max=%.1fdB clipped=%d",
+                     self._tipo, self._acc.janelas, self._acc.bark_max, self._acc.howl_max,
                      self._acc.rms_evento_max_dbfs,
                      self._acc.contraste_max_db if self._acc.contraste_max_db is not None else float("nan"),
                      self._acc.clipped_total)
+            self._tipo = None
         return None
 
     def _accumulate(self, d: WindowDecision) -> None:
@@ -150,6 +185,7 @@ class EventStateMachine:
             self.alerts_suppressed += 1
         return Event(
             started_at=self._acc.started_at,
+            tipo=self._tipo,
             bark_max=self._acc.bark_max,
             howl_max=self._acc.howl_max,
             rms_evento_max_dbfs=self._acc.rms_evento_max_dbfs,

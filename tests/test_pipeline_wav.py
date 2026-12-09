@@ -8,7 +8,7 @@ import unittest
 import wave
 
 from app.config import Config
-from app.events import EventStateMachine, WindowDecision, decide
+from app.events import EventStateMachine, WindowDecision, classificar, decide
 from app.loudness import BackgroundTracker, EventMeter
 from app.model import INDEX_BARK, INDEX_HOWL, StreamWindowor, YamnetModel
 
@@ -52,10 +52,15 @@ class TestPipelineReal(unittest.TestCase):
                     loudness_threshold_dbfs=cfg.loudness_threshold_dbfs,
                     snr_threshold_db=cfg.snr_threshold_db,
                 )
+                tipo = classificar(
+                    float(scores[INDEX_BARK]), float(scores[INDEX_HOWL]),
+                    bark_threshold=cfg.bark_threshold,
+                    howl_threshold=cfg.howl_threshold,
+                ) if candidato else None
                 if not maquina.in_event:
                     fundo.update(m.rms_janela_dbfs)
                 ev = maquina.update(WindowDecision(
-                    candidato=candidato,
+                    candidato=candidato, tipo=tipo,
                     bark=float(scores[INDEX_BARK]), howl=float(scores[INDEX_HOWL]),
                     rms_evento_dbfs=m.rms_evento_dbfs, pico_dbfs=m.pico_dbfs,
                     contraste_db=contraste, clipped=m.clipped))

@@ -34,7 +34,7 @@ docker compose logs -f detector
 docker compose ps      # status + healthcheck
 ```
 
-## Rodar os testes (56 testes, rodam em container)
+## Rodar os testes (63 testes, rodam em container)
 
 ```bash
 bash tests/rodar_testes.sh          # unitários + integração (HTTP local, WAVs rotulados)
