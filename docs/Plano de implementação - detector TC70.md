@@ -278,6 +278,13 @@ Esses valores são pontos de partida e devem ser ajustados por calibração.
 - Logs e notificações usam o tipo confirmado, em vez de rotular todo evento como latido. Eventos mistos usam o título "Latido e uivo detectados" e agrupamento próprio na fila.
 - Os limiares e as regras de intensidade, contraste e confirmação temporal não foram alterados. `HOWL_THRESHOLD=0,5` permanece provisório até validação com uivos reais rotulados.
 
+**Ajuste — 2026-12-10: ntfy auto-hospedado com autenticação**
+
+- Serviço `ntfy` (`v2.38.4`) adicionado ao Compose, publicado apenas em `192.168.1.5:2586` e exposto pelo Cloudflare Tunnel existente em `https://ntfy.nosotros.ong.br`; localmente o SWAG faz proxy para `192.168.1.5:2586`. Passo a passo em `docs/alarme-ntfy.md`.
+- `NtfyNotifier` passa a enviar `Authorization: Bearer <NTFY_TOKEN>` e tags por evento (`dog`, `wolf`, `dog,wolf`). Acesso anônimo negado (`deny-all`); `detector-audio` tem ACL `write-only` e cada celular tem usuário `read-only`.
+- `NTFY_URL` usa `http://ntfy.:80` (ponto final) para impedir que o `search nosotros.ong.br` + `ndots:2` herdado do host resolva `ntfy` pelo DNS público da Cloudflare.
+- 72 testes passando; validação de ponta a ponta no Android (F-Droid, WebSockets e bateria sem restrições) com `NOTIFIER=ntfy` ativo em produção.
+
 ### Etapa 8 — Calibrar com gravações reais
 
 Criar conjuntos rotulados:
@@ -364,8 +371,9 @@ DETECTION_WINDOW=5
 EVENT_END_MISSES=
 ALERT_COOLDOWN_SECONDS=60
 NOTIFIER=ntfy
-NTFY_URL=
-NTFY_TOPIC=
+NTFY_URL=http://ntfy.:80
+NTFY_TOPIC=alertas-caes
+NTFY_TOKEN=
 LOG_LEVEL=INFO
 ```
 

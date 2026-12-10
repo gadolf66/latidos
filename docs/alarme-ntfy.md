@@ -89,9 +89,12 @@ Trecho de referência, a ser adaptado ao Compose existente:
 services:
   detector:
     # Manter toda a configuração atual e acrescentar/integrar:
+    env_file: .env
     environment:
-      NTFY_URL: http://ntfy:80/alertas-caes
-      NTFY_TOKEN: ${NTFY_TOKEN}
+      # Sem o sufixo do tópico: o NtfyNotifier já concatena NTFY_TOPIC.
+      # O ponto final em "ntfy." evita que o search domain do host
+      # resolva o nome pelo DNS público em vez do DNS interno do Docker.
+      NTFY_URL: http://ntfy.:80
     depends_on:
       - ntfy
 
@@ -419,6 +422,16 @@ A implementação estará concluída quando:
 - Manter as notificações sem áudio e imagens sensíveis inicialmente.
 - Considerar que a Cloudflare participa do caminho HTTPS e termina a conexão TLS externa.
 - Não expor RTSP, interface da câmera ou administração do servidor por esse novo hostname.
+
+## 15. Registro da implantação (2026-12-10)
+
+Implantação concluída e validada no `srv2`:
+
+- **Hostname real:** `ntfy.nosotros.ong.br`, configurado em `ntfy/server.yml`.
+- **DNS interno do Docker:** `NTFY_URL=http://ntfy.:80` no `docker-compose.yml`. O `resolv.conf` dos contêineres herda `search nosotros.ong.br` e `options ndots:2` do host; sem o ponto final, a consulta a `ntfy` resolvia `ntfy.nosotros.ong.br` (Cloudflare) em vez do contêiner local. O mesmo comportamento ocorre no SWAG.
+- **Proxy local (SWAG):** em `~/.config/swag/nginx/proxy-confs/ntfy.subdomain.conf`, o upstream usa `set $upstream_app 192.168.1.5; set $upstream_port 2586;` (o nome `ntfy` não resolve para o contêiner a partir do SWAG, e a porta publicada existe apenas no IP do host).
+- **Credenciais locais:** senhas de `admin`, `detector-audio` e `celular-1` salvas em `~/.config/latidos/ntfy-credenciais.txt` no `srv2` (permissão `600`), junto ao backup do `.env` (`env.bak-*`).
+- **Android (F-Droid):** assinatura de `alertas-caes` com `celular-1`, protocolo WebSockets ativado (suportado pelo `proxy.conf` do SWAG e pelo Cloudflare Tunnel), otimização de bateria desativada e permissão de alarmes exatos concedida. Entrega com som validada com o app minimizado.
 
 ## Referências oficiais
 

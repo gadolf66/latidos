@@ -98,8 +98,8 @@ sessão RTSP; um teste ao vivo abre uma segunda. A TC70 costuma permitir
 O Compose inclui o serviço `ntfy`, publicado somente em `192.168.1.5:2586` e
 exposto ao Android por um Cloudflare Tunnel já existente. O detector publica
 internamente em `http://ntfy.:80/alertas-caes` (o ponto final força o DNS
-interno do Docker) com autenticação Bearer e tags
-distintas para latido (`dog`), uivo (`wolf`) e evento misto (`dog,wolf`).
+interno do Docker) com autenticação Bearer e tags distintas para latido
+(`dog`), uivo (`wolf`) e evento misto (`dog,wolf`).
 
 Antes de ativar, siga o passo a passo em [docs/alarme-ntfy.md](docs/alarme-ntfy.md):
 confira o hostname `ntfy.nosotros.ong.br` em `ntfy/server.yml`,
@@ -124,8 +124,10 @@ NTFY_TOKEN=tk_SEU_TOKEN_LOCAL
 
 ## Estado atual
 
-Serviço em produção no srv2 em **modo de observação** (`NOTIFIER=none`):
-coletando dados para calibração dos limiares (Etapa 8 do plano). Notificações
-ntfy serão habilitadas após a calibração. Limites iniciais do compose
-(`cpus: "1.5"`, `mem_limit: 384m`) devem ser revalidados após o teste de
-operação prolongada (72 h, plano §9).
+Serviço em produção no srv2 com notificações **ativas** (`NOTIFIER=ntfy`),
+validadas de ponta a ponta no Android (app ntfy do F-Droid, WebSockets e
+bateria sem restrições) via Cloudflare Tunnel externamente e SWAG na rede
+local. A calibração dos limiares (Etapa 8 do plano) continua em andamento com
+os alertas habilitados. Limites iniciais do compose (`cpus: "1.5"`,
+`mem_limit: 384m`) devem ser revalidados após o teste de operação prolongada
+(72 h, plano §9).
