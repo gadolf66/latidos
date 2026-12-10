@@ -97,7 +97,8 @@ sessão RTSP; um teste ao vivo abre uma segunda. A TC70 costuma permitir
 
 O Compose inclui o serviço `ntfy`, publicado somente em `192.168.1.5:2586` e
 exposto ao Android por um Cloudflare Tunnel já existente. O detector publica
-internamente em `http://ntfy:80/alertas-caes` com autenticação Bearer e tags
+internamente em `http://ntfy.:80/alertas-caes` (o ponto final força o DNS
+interno do Docker) com autenticação Bearer e tags
 distintas para latido (`dog`), uivo (`wolf`) e evento misto (`dog,wolf`).
 
 Antes de ativar, siga o passo a passo em [docs/alarme-ntfy.md](docs/alarme-ntfy.md):

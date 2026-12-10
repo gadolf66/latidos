@@ -6,7 +6,8 @@ services:
     image: latidos-detector:local
     env_file: .env
     environment:
-      NTFY_URL: http://ntfy:80
+      # O ponto final evita que o search domain do host resolva "ntfy" via DNS público
+      NTFY_URL: http://ntfy.:80
     depends_on:
       - ntfy
     restart: unless-stopped
