@@ -4,3 +4,5 @@ __pycache__/
 latidos-detector-*.log
 painel-*.html
 painel-*.png
+ntfy/data/
+ntfy/cache/

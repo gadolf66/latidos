@@ -1,0 +1,14 @@
+base-url: "https://ntfy.nosotros.ong.br"
+listen-http: ":80"
+
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "12h"
+
+auth-file: "/var/lib/ntfy/auth.db"
+auth-default-access: "deny-all"
+enable-login: true
+
+upstream-base-url: ""
+
+behind-proxy: true
+proxy-forwarded-header: "X-Forwarded-For"

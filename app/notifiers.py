@@ -29,6 +29,12 @@ TITLES = {
     "latido_e_uivo": "Latido e uivo detectados",
 }
 
+TAGS = {
+    "latido": "dog",
+    "uivo": "wolf",
+    "latido_e_uivo": "dog,wolf",
+}
+
 
 @dataclass(frozen=True)
 class Notification:
@@ -56,7 +62,7 @@ def format_message(n: Notification, agrupados: int = 0) -> str:
 
 
 class Notifier(Protocol):
-    def send(self, message: str, title: str) -> bool: ...
+    def send(self, message: str, title: str, tags: str = "") -> bool: ...
 
 
 def _mask_topic(topic: str) -> str:
@@ -64,16 +70,23 @@ def _mask_topic(topic: str) -> str:
 
 
 class NtfyNotifier:
-    def __init__(self, base_url: str, topic: str, timeout_s: float = 10.0):
+    def __init__(self, base_url: str, topic: str, timeout_s: float = 10.0,
+                 token: str = ""):
         self._url = f"{base_url.rstrip('/')}/{topic}"
         self._timeout = timeout_s
         self._topic = topic
+        self._token = token
 
-    def send(self, message: str, title: str) -> bool:
+    def send(self, message: str, title: str, tags: str = "") -> bool:
+        headers = {"Title": title, "Priority": "high"}
+        if tags:
+            headers["Tags"] = tags
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
         try:
             resp = requests.post(
                 self._url, data=message.encode("utf-8"),
-                headers={"Title": title, "Priority": "high"},
+                headers=headers,
                 timeout=self._timeout,
             )
             ok = 200 <= resp.status_code < 300
@@ -91,7 +104,7 @@ class WebhookNotifier:
         self._url = url
         self._timeout = timeout_s
 
-    def send(self, message: str, title: str) -> bool:
+    def send(self, message: str, title: str, tags: str = "") -> bool:
         try:
             resp = requests.post(
                 self._url,
@@ -115,7 +128,8 @@ def build_notifier(cfg) -> Notifier | None:
     if kind == "ntfy":
         if not cfg.ntfy_topic:
             raise ValueError("NOTIFIER=ntfy exige NTFY_TOPIC")
-        return NtfyNotifier(cfg.ntfy_url, cfg.ntfy_topic, cfg.notify_timeout_s)
+        return NtfyNotifier(cfg.ntfy_url, cfg.ntfy_topic, cfg.notify_timeout_s,
+                            token=cfg.ntfy_token)
     if kind == "webhook":
         if not cfg.webhook_url:
             raise ValueError("NOTIFIER=webhook exige WEBHOOK_URL")
@@ -184,8 +198,9 @@ class NotificationService(threading.Thread):
     def _deliver(self, n: Notification, agrupados: int) -> None:
         message = format_message(n, agrupados)
         title = TITLES.get(n.tipo, "Evento de cão")
+        tags = TAGS.get(n.tipo, "dog")
         for attempt in range(1, self._max_attempts + 1):
-            if self._notifier.send(message, title):
+            if self._notifier.send(message, title, tags=tags):
                 self.sent += 1
                 log.info("notificação enviada (%s)", n.tipo)
                 return

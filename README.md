@@ -15,7 +15,8 @@ de calibração (Etapa 8).
 app/            código da aplicação (main, audio, model, loudness, events, notifiers, config, dashboard)
 models/         yamnet.tflite + mapa de classes + checksums (SHA-256)
 tests/          testes unitários/integração e scripts de validação
-docs/           plano de implementação
+docs/           plano de implementação e guia de alarmes ntfy
+ntfy/           configuração do servidor ntfy auto-hospedado (server.yml)
 systemd/        unidade opcional para subir o compose no boot
 Dockerfile.dell imagem de produção (python 3.11 + tflite-runtime, compatível com CPUs sem SSE4)
 Dockerfile      variante com ai-edge-litert para hardware moderno
@@ -92,12 +93,33 @@ sessão RTSP; um teste ao vivo abre uma segunda. A TC70 costuma permitir
 2–3 clientes — se um teste falhar na conexão, tente após parar o container
 (`docker compose stop detector`) ou aguarde.
 
+## Alarmes via ntfy auto-hospedado
+
+O Compose inclui o serviço `ntfy`, publicado somente em `192.168.1.5:2586` e
+exposto ao Android por um Cloudflare Tunnel já existente. O detector publica
+internamente em `http://ntfy:80/alertas-caes` com autenticação Bearer e tags
+distintas para latido (`dog`), uivo (`wolf`) e evento misto (`dog,wolf`).
+
+Antes de ativar, siga o passo a passo em [docs/alarme-ntfy.md](docs/alarme-ntfy.md):
+confira o hostname `ntfy.nosotros.ong.br` em `ntfy/server.yml`,
+configure o Public Hostname no túnel existente, crie os usuários/ACLs e o token
+do detector (`ntfy token add`), e preencha no `.env` local:
+
+```dotenv
+NOTIFIER=ntfy
+NTFY_TOPIC=alertas-caes
+NTFY_TOKEN=tk_SEU_TOKEN_LOCAL
+```
+
 ## Segredos
 
-- `.env` (RTSP_URL, NTFY_TOPIC) e `~/.config/latidos/camera.env` **não são
-  versionados**; mantenha permissão 600.
-- O tópico ntfy funciona como senha: longo e difícil de adivinhar.
-- Logs nunca exibem credenciais da URL (mascaramento em `app/config.py`).
+- `.env` (RTSP_URL, NTFY_TOKEN) e `~/.config/latidos/camera.env` **não são
+  versionados**; mantenha permissão 600. Os diretórios `ntfy/data/` e
+  `ntfy/cache/` também são ignorados pelo git.
+- No ntfy auto-hospedado, o acesso anônimo é negado (`deny-all`): o detector
+  usa token `write-only` e cada celular usa um usuário `read-only`.
+- Logs nunca exibem credenciais da URL RTSP (mascaramento em `app/config.py`),
+  o token ntfy ou o tópico integral.
 
 ## Estado atual
 

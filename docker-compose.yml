@@ -5,6 +5,10 @@ services:
       dockerfile: Dockerfile.dell
     image: latidos-detector:local
     env_file: .env
+    environment:
+      NTFY_URL: http://ntfy:80
+    depends_on:
+      - ntfy
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
@@ -19,3 +23,15 @@ services:
     # RSS do pipeline ~60MB. Ajustar após o teste de 72h (plano, Etapa 9).
     cpus: "1.5"
     mem_limit: 384m
+
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    container_name: ntfy
+    restart: unless-stopped
+    command: serve
+    volumes:
+      - ./ntfy/server.yml:/etc/ntfy/server.yml:ro
+      - ./ntfy/data:/var/lib/ntfy
+      - ./ntfy/cache:/var/cache/ntfy
+    ports:
+      - "192.168.1.5:2586:80"

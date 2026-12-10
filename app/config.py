@@ -45,6 +45,7 @@ class Config:
     notifier: str = "none"
     ntfy_url: str = "https://ntfy.sh"
     ntfy_topic: str = ""
+    ntfy_token: str = ""
     webhook_url: str = ""
     notify_timeout_s: float = 10.0
     notify_queue_max: int = 5
@@ -89,6 +90,7 @@ def load(env: dict | None = None) -> Config:
         notifier=env.get("NOTIFIER", "none"),
         ntfy_url=env.get("NTFY_URL", "https://ntfy.sh"),
         ntfy_topic=env.get("NTFY_TOPIC", ""),
+        ntfy_token=env.get("NTFY_TOKEN", ""),
         webhook_url=env.get("WEBHOOK_URL", ""),
         notify_timeout_s=float(env.get("NOTIFY_TIMEOUT_S", "10")),
         notify_queue_max=int(env.get("NOTIFY_QUEUE_MAX", "5")),

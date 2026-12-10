@@ -23,12 +23,14 @@ class FakeNotifier:
         self.falhar = falhar          # quantas primeiras entregas falham
         self.chamadas = 0
         self.mensagens: list[tuple[str, str]] = []
+        self.tags: list[str] = []
 
-    def send(self, message: str, title: str) -> bool:
+    def send(self, message: str, title: str, tags: str = "") -> bool:
         self.chamadas += 1
         if self.chamadas <= self.falhar:
             return False
         self.mensagens.append((message, title))
+        self.tags.append(tags)
         return True
 
 
@@ -40,6 +42,8 @@ class RecordingHandler(BaseHTTPRequestHandler):
         self.__class__.recebidos.append({
             "path": self.path,
             "title": self.headers.get("Title"),
+            "authorization": self.headers.get("Authorization"),
+            "tags": self.headers.get("Tags"),
             "body": body.decode(),
         })
         self.send_response(200)
@@ -80,6 +84,13 @@ class TestBuildNotifier(unittest.TestCase):
     def test_ntfy_sem_topico_falha(self):
         with self.assertRaises(ValueError):
             build_notifier(self.base_cfg(notifier="ntfy"))
+
+    def test_ntfy_com_token(self):
+        cfg = self.base_cfg(notifier="ntfy", ntfy_topic="alertas-caes",
+                            ntfy_token="tk_secreto")
+        notifier = build_notifier(cfg)
+        self.assertIsInstance(notifier, NtfyNotifier)
+        self.assertEqual(notifier._token, "tk_secreto")
 
     def test_webhook_sem_url_falha(self):
         with self.assertRaises(ValueError):
@@ -127,6 +138,16 @@ class TestNotificationService(unittest.TestCase):
         self.wait_for(lambda: fake.chamadas > 0)
         self.assertEqual(svc.sent, 1)
         self.assertEqual(fake.mensagens[0][1], "Latido e uivo detectados")
+
+    def test_tags_distintas_por_tipo(self):
+        for tipo, tag_esperada in [("latido", "dog"), ("uivo", "wolf"),
+                                   ("latido_e_uivo", "dog,wolf")]:
+            with self.subTest(tipo=tipo):
+                fake = FakeNotifier()
+                svc = self.start_service(fake)
+                svc.enqueue(make_notification(tipo=tipo))
+                self.wait_for(lambda: svc.sent == 1)
+                self.assertEqual(fake.tags, [tag_esperada])
 
     def test_retry_progressivo_ate_sucesso(self):
         fake = FakeNotifier(falhar=2)
@@ -189,6 +210,37 @@ class TestHttpIntegration(unittest.TestCase):
         self.assertEqual(rec["path"], "/topico-secreto-longo")
         self.assertEqual(rec["title"], "Latido detectado")
         self.assertEqual(rec["body"], "corpo da msg")
+        self.assertIsNone(rec["authorization"])
+
+    def test_ntfy_post_com_token_e_tags(self):
+        n = NtfyNotifier(f"http://127.0.0.1:{self.port}", "alertas-caes",
+                         token="tk_secreto")
+        self.assertTrue(n.send("corpo", "Uivo detectado", tags="wolf"))
+        rec = RecordingHandler.recebidos[-1]
+        self.assertEqual(rec["authorization"], "Bearer tk_secreto")
+        self.assertEqual(rec["tags"], "wolf")
+
+    def test_falha_http_nao_vaza_token_nos_logs(self):
+        class FailingHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(403)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), FailingHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        token = "tk_super_secreto_nao_logar"
+        n = NtfyNotifier(f"http://127.0.0.1:{port}", "alertas-caes", token=token)
+        with self.assertLogs("notifier", level="WARNING") as logs:
+            self.assertFalse(n.send("corpo", "Latido detectado"))
+        self.assertNotIn(token, "\n".join(logs.output))
+        self.assertNotIn("Authorization", "\n".join(logs.output))
 
     def test_webhook_post_json(self):
         w = WebhookNotifier(f"http://127.0.0.1:{self.port}/hook")
